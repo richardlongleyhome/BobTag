@@ -2,6 +2,7 @@
 @model IndexModel
 @{
     ViewData["Title"] = Model.BatchId is null ? "Load tracks" : (Model.AlbumName.Length > 0 ? Model.AlbumName : "Tracks");
+    ViewData["AlbumLoaded"] = Model.BatchId is not null;
 }
 
 @if (!string.IsNullOrEmpty(Model.ErrorMessage))

@@ -10,6 +10,7 @@ public class BatchStore
 
     private readonly string _root;
     private readonly ILogger<BatchStore> _logger;
+    private readonly System.Collections.Concurrent.ConcurrentBag<Guid> _createdBatches = [];
 
     public BatchStore(ILogger<BatchStore> logger)
     {
@@ -48,6 +49,7 @@ public class BatchStore
             return null;
         }
 
+        _createdBatches.Add(id);
         return id;
     }
 
@@ -102,6 +104,13 @@ public class BatchStore
         return File.Exists(path) ? path : null;
     }
 
+    /// <summary>Deletes the batches uploaded while this app was running. Called when the app shuts down.</summary>
+    public void DeleteCreatedBatches()
+    {
+        foreach (var id in _createdBatches)
+            TryDelete(BatchDir(id));
+    }
+
     private const string PendingFolder = "pending";
 
     private string BatchDir(Guid id) => Path.Combine(_root, id.ToString("N"));
@@ -128,19 +137,21 @@ public class BatchStore
     {
         foreach (var dir in Directory.GetDirectories(_root))
         {
-            try
-            {
-                if (DateTime.UtcNow - Directory.GetCreationTimeUtc(dir) > MaxAge)
-                    Directory.Delete(dir, recursive: true);
-            }
-            catch (IOException ex)
-            {
-                _logger.LogWarning(ex, "Could not delete old batch folder {Dir}", dir);
-            }
-            catch (UnauthorizedAccessException ex)
-            {
-                _logger.LogWarning(ex, "Could not delete old batch folder {Dir}", dir);
-            }
+            if (DateTime.UtcNow - Directory.GetCreationTimeUtc(dir) > MaxAge)
+                TryDelete(dir);
+        }
+    }
+
+    private void TryDelete(string dir)
+    {
+        try
+        {
+            if (Directory.Exists(dir))
+                Directory.Delete(dir, recursive: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _logger.LogWarning(ex, "Could not delete batch folder {Dir}", dir);
         }
     }
 }

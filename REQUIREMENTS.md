@@ -18,7 +18,8 @@ in a later phase, saved. It is built gradually, in phases.
 
 | Area | Choice | Notes |
 |---|---|---|
-| Framework | ASP.NET Core, .NET 10, **Razor Pages** | The original brief said "MVC"; the owner chose to keep the Razor Pages template the project was created with. |
+| Framework | ASP.NET Core, .NET 10, **Razor Pages** | The original brief said "MVC"; the owner chose to keep the Razor Pages template the project was created with. Targets `net10.0-windows` (Windows only). |
+| Desktop shell | WinForms window hosting **WebView2** | The same app, shown in a desktop window. See 3.6. |
 | Tag reading/writing | TagLib# (`TagLibSharp` NuGet package) | |
 | Online metadata | MusicBrainz web service + Cover Art Archive | Free; no API key. |
 | Front end | Bootstrap 5 (from the template), plain JavaScript (`wwwroot/js/tag-editor.js`) | No front-end build step. |
@@ -41,6 +42,12 @@ in a later phase, saved. It is built gradually, in phases.
 | 1.7 | Clicking any image (album or track) opens a dialog to upload a new image. | Done |
 | 1.8 | The user can enter a CD identification code (e.g. `TNKR-1005`) to find the metadata online. If several albums match, show enough information to choose the right one, with a "none" option to cancel. Once chosen, fill the grid, keeping the previous data so a button can revert to how it was before the lookup. | Done |
 | 1.9 | No save functionality in Phase 1. | – |
+
+### Cross-cutting (agreed in conversation, not in `BobTag.txt`)
+
+| # | Requirement | Status |
+|---|---|---|
+| X.1 | Can be given to a few friends without paying for web hosting: a desktop app delivered as a single file. | Done |
 
 ### Later phases
 
@@ -65,8 +72,9 @@ Not yet specified. Saving the edited metadata back to the files is expected next
 - The browser's own "Upload N files to this site?" prompt counts *all* files in the folder, including hidden ones and
   subfolders, so its number can be higher than the number of MP3s. This is browser behaviour and was accepted as-is
   (the newer File System Access API was considered and rejected).
-- **Loading again:** the load buttons only appear when nothing is loaded. Going back to the home page starts afresh.
-  A dedicated **New Album** button is planned for a later phase.
+- **Loading again:** the load buttons only appear when nothing is loaded. Once an album is loaded, a **New Album**
+  button in the header returns to the empty load page. If any field or image has been changed, it first asks for
+  confirmation that the changes will be lost.
 - Duplicate filenames in one upload get ` (2)`, ` (3)`… appended. A file that can't be read as an MP3 is still listed,
   with an error under its filename.
 
@@ -132,6 +140,30 @@ Not yet specified. Saving the edited metadata back to the files is expected next
 
 - Japanese, Korean and other non-Latin text must work throughout: display, lookup, filenames and (later) saved tags.
 
+### 3.6 Desktop app
+
+- **Approach:** the existing web app hosted in a desktop window ("option 2"), rather than a native rewrite or a
+  browser-tab-only exe. Agreed 2026-11-18.
+- **Windows only**, using **WebView2** (the Edge engine built into Windows 10/11). Photino was considered for macOS
+  support but none of the intended users need it.
+- **One project, two modes:** started normally, BobTag opens as a desktop window; started with `--browser` it runs as an
+  ordinary website (kept for development/debugging). Visual Studio launch profiles: *Desktop*, *Browser (http)*,
+  *Browser (https)*.
+- **Desktop mode** runs the web server on `127.0.0.1` on a random free port (not reachable from other machines), without
+  HTTPS, and shows it in a WebView2 window (1280 × 860, minimum 800 × 600). The window title follows the page title.
+  Links to other sites open in the user's normal browser. Dev tools are available in Debug builds only.
+- WebView2's browser data is kept in `%LOCALAPPDATA%\BobTag\WebView2`, so nothing is created next to the exe.
+- If the WebView2 runtime is missing, a message explains where to download it.
+- **Uploaded batches are deleted when the app closes** (both modes); the 24-hour cleanup still catches leftovers.
+- **Page chrome:** the template's navigation bar, footer and Privacy page were removed. Once an album is loaded, a
+  header shows the Bob logo (`wwwroot/images/bob.png`, a cork with a smiley face, displayed 50 px high, stored at
+  100 px for sharp high-DPI display) followed by the **New Album** button. The load page has no header.
+- **Packaging:** a **single self-contained `BobTag.exe`** (~66 MB, no .NET install needed), built with the `Desktop`
+  publish profile into `publish\`. Web content (wwwroot, appsettings, static-asset manifest) is bundled into the exe and
+  extracted to `%TEMP%\.net\BobTag\` on first run.
+- **Unsigned:** Windows SmartScreen shows "Windows protected your PC" the first time; users click **More info → Run
+  anyway**. A code-signing certificate was judged not worth the cost for a few users.
+
 ---
 
 ## 4. Implementation map
@@ -144,7 +176,11 @@ Not yet specified. Saving the edited metadata back to the files is expected next
 | Batch storage | `BobTag/Services/BatchStore.cs` |
 | Tag reading | `BobTag/Services/TagReader.cs`, `BobTag/Models/TrackInfo.cs` |
 | MusicBrainz | `BobTag/Services/MusicBrainzClient.cs` |
-| Configuration | `BobTag/Program.cs` (upload limits, services), `BobTag/appsettings.json` |
+| Startup and modes | `BobTag/Program.cs` (desktop vs `--browser`, upload limits, services, content root) |
+| Desktop window | `BobTag/Desktop/MainForm.cs` (WebView2 window, external links, runtime-missing message) |
+| Layout | `BobTag/Pages/Shared/_Layout.cshtml(.css)` (header with logo and New Album button) |
+| Configuration | `BobTag/appsettings.json`, `BobTag/Properties/launchSettings.json` |
+| Packaging | `BobTag/Properties/PublishProfiles/Desktop.pubxml`; bundling targets in `BobTag/BobTag.csproj` |
 
 ### Page handlers (`/` = `Index`)
 
@@ -171,8 +207,11 @@ The editor's inputs are already named for model binding: `AlbumArtist`, `AlbumNa
 
 Agreed or anticipated points to carry into the save phase:
 
-- Saving returns the edited files to the user (e.g. as a zip download), since files arrive by browser upload.
-  Zip entry names must be UTF-8 so Japanese/Korean filenames survive.
+- **Original files are never modified or overwritten.** Saving always produces edited *copies* (with any new
+  filenames), so the originals remain as a fallback if something goes wrong. Agreed 2026-11-18.
+- In the web version, the copies are returned as a **zip download**. Zip entry names must be UTF-8 so
+  Japanese/Korean filenames survive. (A desktop version could alternatively write the copies to a separate output
+  folder — see section 6.)
 - Write the band name to **both** Artist and Album Artist.
 - Write tags as Unicode so non-Latin text is stored correctly.
 - Apply each row's `ImageRef` (pending replacement, another track's art, or unchanged).
@@ -184,5 +223,7 @@ Agreed or anticipated points to carry into the save phase:
 
 ## 6. Planned / deferred
 
-- **New Album** button to clear the current batch and load another (later phase).
 - Discogs as a second lookup source (not planned unless needed).
+- **Saving in the desktop app:** originals must never be modified (see section 5). Besides a zip, the desktop app
+  could write the edited copies to an output folder. To be decided in the save phase.
+- An app icon for the exe and window (currently the default).

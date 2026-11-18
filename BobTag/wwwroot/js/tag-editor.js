@@ -76,6 +76,23 @@
     if (!tagForm) return;
 
     const token = tagForm.querySelector('input[name="__RequestVerificationToken"]').value;
+
+    // ---- New Album ---------------------------------------------------------------------------
+
+    // Remember every field's starting value, so New Album only asks for confirmation if something was changed.
+    const editableFields = Array.from(tagForm.querySelectorAll('input[name]'))
+        .filter(input => input.name !== '__RequestVerificationToken');
+    const initialValues = new Map(editableFields.map(input => [input, input.value]));
+
+    const newAlbum = document.getElementById('new-album');
+    if (newAlbum) {
+        newAlbum.addEventListener('click', e => {
+            const changed = editableFields.some(input => input.value !== initialValues.get(input));
+            if (changed && !confirm('Start a new album?\n\nThe changes you have made to this one will be lost.')) {
+                e.preventDefault();
+            }
+        });
+    }
     const albumSlot = document.querySelector('.album-art');
     const albumArtistInput = document.getElementById('album-artist');
     const albumNameInput = document.getElementById('album-name');

@@ -1,13 +1,63 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <!-- Windows-only: the desktop mode hosts the app in a WinForms window with WebView2. -->
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Release builds have no console window; Debug keeps one for logs. -->
+    <OutputType Condition="'$(Configuration)' == 'Release'">WinExe</OutputType>
+    <Product>BobTag</Product>
+    <Version>1.0.0</Version>
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- Avoid WinForms/System.Drawing names clashing with web code; desktop files import them explicitly. -->
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4191.47" />
     <PackageReference Include="TagLibSharp" Version="2.3.0" />
   </ItemGroup>
+
+  <!-- For the single-exe publish: the web SDK keeps wwwroot, appsettings and the static-asset manifest out of the
+       bundle by default. Put them in, so the exe works on its own (they're extracted to %TEMP%\.net on first run). -->
+  <Target Name="BundleWebContentIntoSingleFile" BeforeTargets="_ComputeFilesToBundle" Condition="'$(PublishSingleFile)' == 'true'"
+          DependsOnTargets="CopyStaticWebAssetsToPublishDirectory">
+    <ItemGroup>
+      <!-- appsettings*.json and other content. -->
+      <ResolvedFileToPublish Condition="'%(ResolvedFileToPublish.Extension)' != '.pdb'">
+        <ExcludeFromSingleFile>false</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+      <!-- wwwroot files (static web assets are copied separately by the SDK, so add them explicitly). -->
+      <ResolvedFileToPublish Include="@(_PublishStaticWebAssetsTargetPath)"
+                             RelativePath="%(_PublishStaticWebAssetsTargetPath.TargetPath)"
+                             CopyToPublishDirectory="PreserveNewest"
+                             ExcludeFromSingleFile="false" />
+      <!-- The static-asset endpoints manifest that MapStaticAssets reads at startup. -->
+      <ResolvedFileToPublish Include="$(StaticWebAssetEndpointsPublishManifestPath)"
+                             Condition="Exists('$(StaticWebAssetEndpointsPublishManifestPath)')"
+                             RelativePath="$(TargetName).staticwebassets.endpoints.json"
+                             CopyToPublishDirectory="PreserveNewest"
+                             ExcludeFromSingleFile="false" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The SDK still copies loose wwwroot/manifest files next to the exe; they're inside the exe now, so remove them. -->
+  <Target Name="RemoveLooseWebContent" AfterTargets="Publish" Condition="'$(PublishSingleFile)' == 'true'">
+    <RemoveDir Directories="$(PublishDir)wwwroot" />
+    <Delete Files="$(PublishDir)$(TargetName).staticwebassets.endpoints.json" />
+  </Target>
+
+  <!-- The WebView2 package always references its WPF control too; BobTag only uses the WinForms one.
+       Dropping it avoids a WindowsBase version-conflict warning and keeps the exe smaller. -->
+  <Target Name="RemoveWebView2Wpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
 
 </Project>

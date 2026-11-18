@@ -1,6 +1,8 @@
 # CLAUDE.md
 
-BobTag is an ASP.NET Core (.NET 10) **Razor Pages** web app for batch-editing MP3 metadata, built in phases.
+BobTag is an ASP.NET Core (.NET 10) **Razor Pages** app for batch-editing MP3 metadata, built in phases.
+It runs as a **Windows desktop app** (the web app hosted in a WebView2 window) by default, or as a plain website
+with `--browser`.
 
 ## Read first
 
@@ -20,12 +22,26 @@ Read it before starting any work, and don't re-ask questions it already answers.
 
 ```powershell
 dotnet build BobTag.slnx
-dotnet run --project BobTag\BobTag.csproj --no-launch-profile --urls http://localhost:5199
+
+# Browser mode (no window) - use this for testing with curl:
+dotnet run --project BobTag\BobTag.csproj --no-launch-profile -- --browser --urls http://127.0.0.1:5199
+
+# Desktop mode (opens a window on the owner's screen - only when actually needed):
+dotnet run --project BobTag\BobTag.csproj --launch-profile Desktop
+
+# Single self-contained exe -> publish\BobTag.exe
+dotnet publish BobTag\BobTag.csproj -p:PublishProfile=Desktop
 ```
 
-There is no test project. Verify server behaviour with `curl.exe` against a running instance. Razor Pages POSTs need
-the antiforgery token: take it from a page's form, and for fetch-style posts send it as the `RequestVerificationToken`
-header.
+- Without `--browser`, the app opens a desktop window. Don't start desktop mode casually; if you must, start it with
+  `Start-Process -PassThru` and close it with `CloseMainWindow()` / stop it by that process ID, never by name
+  (the owner may have their own instance running).
+- Release builds are GUI-subsystem exes: PowerShell's `&` doesn't wait for them. Use `Start-Process -PassThru`.
+- There is no test project. Verify server behaviour with `curl.exe` against a running instance. Razor Pages POSTs need
+  the antiforgery token: take it from a page's form, and for fetch-style posts send it as the `RequestVerificationToken`
+  header.
+- To test the published exe as friends would get it, copy `publish\BobTag.exe` **alone** to an empty folder and run it
+  from there (e.g. with `--browser --urls ...` and check the CSS/JS URLs return non-empty content).
 
 ## Environment notes
 
@@ -37,8 +53,12 @@ header.
 ## Code conventions
 
 - Page code: `Pages/Index.cshtml(.cs)`, page script `wwwroot/js/tag-editor.js` (plain JS, no build step), Bootstrap 5.
-- `Index.cshtml.css` is scoped CSS: it does **not** apply to elements created by JavaScript, so style those in
-  `wwwroot/css/site.css`.
+- `*.cshtml.css` files are scoped CSS: they do **not** apply to elements created by JavaScript, nor to tag-helper
+  elements (e.g. `<img src="~/...">`, `<a asp-page>`), so style those in `wwwroot/css/site.css`.
 - Non-Latin text (Japanese, Korean) must work everywhere. Only strip characters Windows forbids in filenames.
+- Desktop window code is in `Desktop/MainForm.cs`. WinForms/System.Drawing implicit usings are removed project-wide
+  (they clash with web types), so desktop files import them explicitly.
+- Single-file publishing relies on custom targets in `BobTag.csproj` that bundle wwwroot, appsettings and the
+  static-asset endpoints manifest into the exe. If the exe serves empty CSS/JS, check those targets first.
 - MusicBrainz allows **1 request per second**. `MusicBrainzClient` enforces this app-wide, so keep all MusicBrainz
   calls going through it, and avoid hammering the live API when testing.
