@@ -176,6 +176,9 @@ edited copies or by overwriting the original files. It runs as a Windows desktop
 - **Page chrome:** the template's navigation bar, footer and Privacy page were removed. Once an album is loaded, a
   header shows the Bob logo (`wwwroot/images/bob.png`, a cork with a smiley face, displayed 50 px high, stored at
   100 px for sharp high-DPI display) followed by the **New Album** button. The load page has no header.
+- **App icon:** Bob the cork (`BobTag/bob.ico`, made from the owner's `bob2.png` with `tools/make-icon.cs`: white
+  background removed, centred on a transparent square, sizes 16–256 px). Used for the exe, the window and taskbar
+  (the window takes the exe's icon), and as the favicon in browser mode.
 - **Packaging:** a **single self-contained `BobTag.exe`** (~66 MB, no .NET install needed), built with the `Desktop`
   publish profile into `publish\`. Web content (wwwroot, appsettings, static-asset manifest) is bundled into the exe and
   extracted to `%TEMP%\.net\BobTag\` on first run.
@@ -238,6 +241,7 @@ edited copies or by overwriting the original files. It runs as a Windows desktop
 | Configuration | `BobTag/appsettings.json`, `BobTag/Properties/launchSettings.json` |
 | Packaging | `BobTag/Properties/PublishProfiles/Desktop.pubxml`; bundling targets in `BobTag/BobTag.csproj` |
 | Testing tools | `tools/cdp.ps1` (headless Edge driver), `tools/inspect-tags.cs` (dump tags of a folder or zip) |
+| App icon | `BobTag/bob.ico` (also `wwwroot/favicon.ico`); regenerate with `dotnet run tools\make-icon.cs <png> BobTag\bob.ico` |
 
 ### Page handlers (`/` = `Index`)
 
@@ -267,5 +271,4 @@ Posted when saving (bound to `SaveRequest`): per row `Tracks[i].OriginalFileName
 ## 5. Planned / deferred
 
 - Discogs as a second lookup source (not planned unless needed).
-- An app icon for the exe and window (currently the default).
 - Full-width replacement of Windows-forbidden filename characters (e.g. `?` → `？`), if wanted.

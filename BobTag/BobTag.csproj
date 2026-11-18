@@ -9,6 +9,8 @@
     <!-- Release builds have no console window; Debug keeps one for logs. -->
     <OutputType Condition="'$(Configuration)' == 'Release'">WinExe</OutputType>
     <Product>BobTag</Product>
+    <!-- Bob the cork; also used for the window/taskbar (MainForm takes the exe's icon). Rebuild with tools\make-icon.cs. -->
+    <ApplicationIcon>bob.ico</ApplicationIcon>
     <Version>1.0.0</Version>
   </PropertyGroup>
 
