@@ -27,18 +27,22 @@
 }
 else
 {
-    @* Not submitted in phase 1. Field names are set up for model binding when saving arrives. *@
-    <form id="tag-form" method="post" onsubmit="return false;">
+    @*
+        Not submitted in phase 1. Field names are set up for model binding when saving arrives.
+        ImageRef fields: "" = unchanged, "pending:{id}" = uploaded replacement, "track:{file}" = that track's embedded art.
+    *@
+    <form id="tag-form" method="post" onsubmit="return false;"
+          data-upload-image-url="@Url.Page("/Index", "UploadImage", new { batch = Model.BatchId })">
         <section class="album-panel">
-            <div class="album-art">
-                @if (Model.CoverTrack is not null)
-                {
-                    <img src="@Model.ImageUrl(Model.CoverTrack)" width="200" height="200" alt="Album artwork" />
-                }
-                else
-                {
-                    <div class="art-placeholder" role="img" aria-label="No artwork">&#9835;</div>
-                }
+            <div class="album-art image-slot">
+                <input type="hidden" class="image-ref" id="album-image-ref" name="AlbumImageRef"
+                       value="@(Model.CoverTrack is null ? "" : "track:" + Model.CoverTrack.FileName)" />
+                <button type="button" class="image-button" data-image-label="Album image" title="Change album image">
+                    <img src="@(Model.CoverTrack is null ? null : Model.ImageUrl(Model.CoverTrack))"
+                         width="200" height="200" alt="Album artwork" hidden="@(Model.CoverTrack is null)" />
+                    <span class="art-placeholder slot-placeholder" hidden="@(Model.CoverTrack is not null)" aria-hidden="true">&#9835;</span>
+                    <span class="image-hint">Change image</span>
+                </button>
             </div>
 
             <div class="album-fields">
@@ -52,6 +56,7 @@ else
                 </div>
                 <button type="button" id="apply-all" class="btn btn-outline-primary">Apply to all tracks</button>
                 <span id="apply-status" class="ms-2 text-success" role="status"></span>
+                <div class="form-text">Copies the band name, album name and album image to every track.</div>
             </div>
         </section>
 
@@ -71,17 +76,18 @@ else
                     @for (var i = 0; i < Model.Tracks.Count; i++)
                     {
                         var track = Model.Tracks[i];
+                        var label = track.Title.Length > 0 ? track.Title : track.FileName;
                         <tr>
-                            <td class="thumb-cell">
+                            <td class="thumb-cell image-slot">
                                 <input type="hidden" name="Tracks[@i].OriginalFileName" value="@track.FileName" />
-                                @if (track.HasPicture)
-                                {
-                                    <img src="@Model.ImageUrl(track)" width="40" height="40" loading="lazy" alt="" />
-                                }
-                                else
-                                {
-                                    <div class="thumb-placeholder" aria-hidden="true">&#9835;</div>
-                                }
+                                <input type="hidden" class="image-ref track-image-ref" name="Tracks[@i].ImageRef" value="" />
+                                <button type="button" class="image-button" data-image-label="Image for &ldquo;@label&rdquo;"
+                                        title="Change image for @label">
+                                    <img src="@(track.HasPicture ? Model.ImageUrl(track) : null)"
+                                         width="40" height="40" loading="lazy" alt="" hidden="@(!track.HasPicture)" />
+                                    <span class="thumb-placeholder slot-placeholder" hidden="@track.HasPicture" aria-hidden="true">&#9835;</span>
+                                    <span class="visually-hidden">Change image for @label</span>
+                                </button>
                             </td>
                             <td class="col-track">
                                 <input type="text" name="Tracks[@i].TrackNumber" value="@track.TrackNumber"
@@ -113,34 +119,44 @@ else
             </table>
         </div>
     </form>
+
+    <div class="modal fade" id="image-dialog" tabindex="-1" aria-labelledby="image-dialog-title" aria-hidden="true">
+        <div class="modal-dialog modal-dialog-centered">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="image-dialog-title">Change image</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <div class="image-compare">
+                        <figure>
+                            <img id="dlg-current" alt="Current image" />
+                            <span class="dlg-placeholder" id="dlg-current-none" aria-hidden="true">&#9835;</span>
+                            <figcaption>Current</figcaption>
+                        </figure>
+                        <figure>
+                            <canvas id="dlg-preview" hidden></canvas>
+                            <span class="dlg-placeholder" id="dlg-preview-none" aria-hidden="true">?</span>
+                            <figcaption>New</figcaption>
+                        </figure>
+                    </div>
+
+                    <label class="drop-zone" id="dlg-drop" for="dlg-file">
+                        Drag an image here, or <span class="text-primary text-decoration-underline">choose a file</span>
+                        <input type="file" id="dlg-file" accept="image/*" class="visually-hidden" />
+                    </label>
+                    <div class="form-text" id="dlg-info"></div>
+                    <div class="text-danger small mt-1" id="dlg-error" role="alert"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
+                    <button type="button" class="btn btn-primary" id="dlg-ok" disabled>Use this image</button>
+                </div>
+            </div>
+        </div>
+    </div>
 }
 
 @section Scripts {
-    <script>
-        (function () {
-            const uploadForm = document.getElementById('upload-form');
-            if (uploadForm) {
-                uploadForm.addEventListener('submit', function () {
-                    document.getElementById('upload-button').disabled = true;
-                    document.getElementById('upload-status').hidden = false;
-                });
-            }
-
-            const applyAll = document.getElementById('apply-all');
-            if (applyAll) {
-                let timer;
-                applyAll.addEventListener('click', function () {
-                    const artist = document.getElementById('album-artist').value;
-                    const album = document.getElementById('album-name').value;
-                    document.querySelectorAll('.track-artist').forEach(i => i.value = artist);
-                    document.querySelectorAll('.track-album').forEach(i => i.value = album);
-
-                    const status = document.getElementById('apply-status');
-                    status.textContent = 'Applied to all tracks';
-                    clearTimeout(timer);
-                    timer = setTimeout(() => status.textContent = '', 2500);
-                });
-            }
-        })();
-    </script>
+    <script src="~/js/tag-editor.js" asp-append-version="true"></script>
 }

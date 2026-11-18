@@ -79,6 +79,37 @@ public class IndexModel(BatchStore store) : PageModel
         return File(picture.Value.Data, picture.Value.MimeType);
     }
 
+    /// <summary>Largest replacement image accepted. The browser resizes to 600x600 JPEG first, so this is generous.</summary>
+    private const long MaxImageBytes = 5 * 1024 * 1024;
+
+    /// <summary>
+    /// Receives a replacement image for the album or a track. Nothing is written to the MP3s yet:
+    /// the page records the returned reference in a hidden field for the save phase.
+    /// </summary>
+    public async Task<IActionResult> OnPostUploadImageAsync(Guid batch, IFormFile? image, CancellationToken ct)
+    {
+        if (image is null || image.Length == 0)
+            return BadRequest("No image was received.");
+        if (image.Length > MaxImageBytes)
+            return BadRequest("That image is too large.");
+
+        var id = await store.SavePendingImageAsync(batch, image, ct);
+        if (id is null)
+            return BadRequest("The image could not be saved. The tracks may have expired - try loading them again.");
+
+        return new JsonResult(new
+        {
+            imageRef = $"pending:{id:N}",
+            url = Url.Page("/Index", "PendingImage", new { batch, id }),
+        });
+    }
+
+    public IActionResult OnGetPendingImage(Guid batch, Guid id)
+    {
+        var path = store.GetPendingImagePath(batch, id);
+        return path is null ? NotFound() : PhysicalFile(path, "image/jpeg");
+    }
+
     public string ImageUrl(TrackInfo track) =>
         Url.Page("/Index", "Image", new { batch = BatchId, file = track.FileName })!;
 

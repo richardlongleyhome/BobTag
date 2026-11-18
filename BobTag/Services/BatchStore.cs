@@ -71,6 +71,39 @@ public class BatchStore
         return File.Exists(path) ? path : null;
     }
 
+    /// <summary>
+    /// Stores a replacement image (already resized to JPEG by the browser) in the batch's pending folder.
+    /// Returns its id, or null if the batch doesn't exist or the data isn't a JPEG.
+    /// </summary>
+    public async Task<Guid?> SavePendingImageAsync(Guid batch, IFormFile image, CancellationToken ct)
+    {
+        var dir = BatchDir(batch);
+        if (!Directory.Exists(dir))
+            return null;
+
+        using var buffer = new MemoryStream();
+        await image.CopyToAsync(buffer, ct);
+        var bytes = buffer.ToArray();
+        if (bytes.Length < 3 || bytes[0] != 0xFF || bytes[1] != 0xD8 || bytes[2] != 0xFF)
+            return null;
+
+        var pendingDir = Path.Combine(dir, PendingFolder);
+        Directory.CreateDirectory(pendingDir);
+
+        var id = Guid.NewGuid();
+        await File.WriteAllBytesAsync(Path.Combine(pendingDir, $"{id:N}.jpg"), bytes, ct);
+        return id;
+    }
+
+    /// <summary>Full path of a pending replacement image, or null if it doesn't exist.</summary>
+    public string? GetPendingImagePath(Guid batch, Guid imageId)
+    {
+        var path = Path.Combine(BatchDir(batch), PendingFolder, $"{imageId:N}.jpg");
+        return File.Exists(path) ? path : null;
+    }
+
+    private const string PendingFolder = "pending";
+
     private string BatchDir(Guid id) => Path.Combine(_root, id.ToString("N"));
 
     private static string SanitiseFileName(string fileName)
