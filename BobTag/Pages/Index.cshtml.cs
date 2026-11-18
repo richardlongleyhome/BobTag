@@ -110,6 +110,44 @@ public class IndexModel(BatchStore store) : PageModel
         return path is null ? NotFound() : PhysicalFile(path, "image/jpeg");
     }
 
+    // ---- Online lookup (MusicBrainz) ----
+
+    public async Task<IActionResult> OnGetLookupAsync(string? code, [FromServices] MusicBrainzClient musicBrainz, CancellationToken ct)
+    {
+        code = code?.Trim();
+        if (string.IsNullOrEmpty(code) || code.Length > 50)
+            return BadRequest("Enter a catalogue number or barcode.");
+
+        return await CallMusicBrainz(async () => new JsonResult(new { choices = await musicBrainz.SearchAsync(code, ct) }));
+    }
+
+    public Task<IActionResult> OnGetReleaseAsync(Guid id, int? disc, [FromServices] MusicBrainzClient musicBrainz, CancellationToken ct) =>
+        CallMusicBrainz(async () => new JsonResult(await musicBrainz.GetReleaseAsync(id, disc, ct)));
+
+    /// <summary>Proxies the cover art so the browser can resize it on a canvas (same-origin).</summary>
+    public Task<IActionResult> OnGetCoverArtAsync(Guid id, [FromServices] MusicBrainzClient musicBrainz, CancellationToken ct) =>
+        CallMusicBrainz(async () =>
+        {
+            var cover = await musicBrainz.GetFrontCoverAsync(id, ct);
+            return cover is null ? NotFound() : File(cover.Value.Data, cover.Value.ContentType);
+        });
+
+    private async Task<IActionResult> CallMusicBrainz(Func<Task<IActionResult>> call)
+    {
+        try
+        {
+            return await call();
+        }
+        catch (MusicBrainzException ex)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, ex.Message);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !HttpContext.RequestAborted.IsCancellationRequested)
+        {
+            return StatusCode(StatusCodes.Status502BadGateway, "Could not reach MusicBrainz. Check your internet connection and try again.");
+        }
+    }
+
     public string ImageUrl(TrackInfo track) =>
         Url.Page("/Index", "Image", new { batch = BatchId, file = track.FileName })!;
 

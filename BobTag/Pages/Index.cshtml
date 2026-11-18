@@ -13,15 +13,21 @@
 {
     <section class="load-panel">
         <h1 class="h3">Load tracks</h1>
-        <p class="text-muted">Choose the MP3 files for an album. You can select several files at once.</p>
+        <p class="text-muted">
+            Choose the MP3 files for an album, or a folder to load every MP3 in it.
+            Files in subfolders are not included.
+        </p>
 
         <form method="post" asp-page-handler="Upload" enctype="multipart/form-data" id="upload-form">
-            <div class="input-group">
-                <input type="file" name="files" id="files" class="form-control"
-                       accept=".mp3,audio/mpeg" multiple required />
-                <button type="submit" class="btn btn-primary" id="upload-button">Load tracks</button>
+            <input type="file" name="files" id="files" class="visually-hidden" tabindex="-1"
+                   accept=".mp3,audio/mpeg" multiple />
+            <input type="file" id="folder" class="visually-hidden" tabindex="-1" webkitdirectory />
+
+            <div class="load-buttons">
+                <button type="button" class="btn btn-primary" id="choose-files">Choose files&hellip;</button>
+                <button type="button" class="btn btn-outline-primary" id="choose-folder">Choose folder&hellip;</button>
             </div>
-            <div class="form-text" id="upload-status" hidden>Uploading&hellip; this may take a moment for large files.</div>
+            <div class="form-text" id="upload-status" role="status"></div>
         </form>
     </section>
 }
@@ -32,7 +38,10 @@ else
         ImageRef fields: "" = unchanged, "pending:{id}" = uploaded replacement, "track:{file}" = that track's embedded art.
     *@
     <form id="tag-form" method="post" onsubmit="return false;"
-          data-upload-image-url="@Url.Page("/Index", "UploadImage", new { batch = Model.BatchId })">
+          data-upload-image-url="@Url.Page("/Index", "UploadImage", new { batch = Model.BatchId })"
+          data-lookup-url="@Url.Page("/Index", "Lookup")"
+          data-release-url="@Url.Page("/Index", "Release")"
+          data-cover-art-url="@Url.Page("/Index", "CoverArt")">
         <section class="album-panel">
             <div class="album-art image-slot">
                 <input type="hidden" class="image-ref" id="album-image-ref" name="AlbumImageRef"
@@ -58,6 +67,19 @@ else
                 <span id="apply-status" class="ms-2 text-success" role="status"></span>
                 <div class="form-text">Copies the band name, album name and album image to every track.</div>
             </div>
+
+            <div class="lookup">
+                <label for="lookup-code" class="form-label">Look up the CD online</label>
+                <div class="input-group">
+                    <input type="text" id="lookup-code" class="form-control" maxlength="50" autocomplete="off"
+                           placeholder="Catalogue number or barcode, e.g. TNKR-1005" />
+                    <button type="button" id="lookup-button" class="btn btn-outline-primary">Look up</button>
+                </div>
+                <div class="lookup-status-row">
+                    <button type="button" id="revert-lookup" class="btn btn-sm btn-outline-secondary" hidden>Revert lookup</button>
+                    <span id="lookup-status" class="small" role="status"></span>
+                </div>
+            </div>
         </section>
 
         <div class="table-responsive">
@@ -77,7 +99,7 @@ else
                     {
                         var track = Model.Tracks[i];
                         var label = track.Title.Length > 0 ? track.Title : track.FileName;
-                        <tr>
+                        <tr class="track-row" data-duration-ms="@track.DurationMs">
                             <td class="thumb-cell image-slot">
                                 <input type="hidden" name="Tracks[@i].OriginalFileName" value="@track.FileName" />
                                 <input type="hidden" class="image-ref track-image-ref" name="Tracks[@i].ImageRef" value="" />
@@ -91,11 +113,11 @@ else
                             </td>
                             <td class="col-track">
                                 <input type="text" name="Tracks[@i].TrackNumber" value="@track.TrackNumber"
-                                       class="form-control form-control-sm" inputmode="numeric" aria-label="Track number" />
+                                       class="form-control form-control-sm track-number" inputmode="numeric" aria-label="Track number" />
                             </td>
                             <td>
                                 <input type="text" name="Tracks[@i].FileName" value="@track.FileName"
-                                       class="form-control form-control-sm" aria-label="Filename" />
+                                       class="form-control form-control-sm track-filename" aria-label="Filename" />
                                 @if (track.Error is not null)
                                 {
                                     <div class="form-text text-danger">@track.Error</div>
@@ -103,7 +125,8 @@ else
                             </td>
                             <td>
                                 <input type="text" name="Tracks[@i].Title" value="@track.Title"
-                                       class="form-control form-control-sm" aria-label="Track name" />
+                                       class="form-control form-control-sm track-title" aria-label="Track name" />
+                                <div class="form-text row-warning" hidden></div>
                             </td>
                             <td>
                                 <input type="text" name="Tracks[@i].Artist" value="@track.Artist"
@@ -151,6 +174,27 @@ else
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button>
                     <button type="button" class="btn btn-primary" id="dlg-ok" disabled>Use this image</button>
+                </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (Model.BatchId is not null)
+{
+    <div class="modal fade" id="release-dialog" tabindex="-1" aria-labelledby="release-dialog-title" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="release-dialog-title">Choose the album</h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body">
+                    <p class="small text-muted" id="release-summary"></p>
+                    <div class="list-group" id="release-list"></div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">None of these</button>
                 </div>
             </div>
         </div>

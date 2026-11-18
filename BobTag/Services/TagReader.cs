@@ -23,6 +23,7 @@ public static class TagReader
             info.Title = tag.Title ?? "";
             info.Artist = FirstNonEmpty(tag.JoinedPerformers, tag.JoinedAlbumArtists);
             info.Album = tag.Album ?? "";
+            info.DurationMs = (int)file.Properties.Duration.TotalMilliseconds;
 
             var picture = SelectPicture(tag.Pictures);
             if (picture is not null)

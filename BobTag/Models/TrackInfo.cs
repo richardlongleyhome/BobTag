@@ -18,6 +18,9 @@ public class TrackInfo
 
     public string Album { get; set; } = "";
 
+    /// <summary>Playing time in milliseconds, used to sanity-check online lookups.</summary>
+    public int DurationMs { get; set; }
+
     public bool HasPicture { get; set; }
 
     /// <summary>Hash of the embedded picture bytes, used to find the most common album art.</summary>
