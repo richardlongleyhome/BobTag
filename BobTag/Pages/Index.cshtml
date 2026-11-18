@@ -1,0 +1,146 @@
+﻿@page
+@model IndexModel
+@{
+    ViewData["Title"] = Model.BatchId is null ? "Load tracks" : (Model.AlbumName.Length > 0 ? Model.AlbumName : "Tracks");
+}
+
+@if (!string.IsNullOrEmpty(Model.ErrorMessage))
+{
+    <div class="alert alert-warning" role="alert">@Model.ErrorMessage</div>
+}
+
+@if (Model.BatchId is null)
+{
+    <section class="load-panel">
+        <h1 class="h3">Load tracks</h1>
+        <p class="text-muted">Choose the MP3 files for an album. You can select several files at once.</p>
+
+        <form method="post" asp-page-handler="Upload" enctype="multipart/form-data" id="upload-form">
+            <div class="input-group">
+                <input type="file" name="files" id="files" class="form-control"
+                       accept=".mp3,audio/mpeg" multiple required />
+                <button type="submit" class="btn btn-primary" id="upload-button">Load tracks</button>
+            </div>
+            <div class="form-text" id="upload-status" hidden>Uploading&hellip; this may take a moment for large files.</div>
+        </form>
+    </section>
+}
+else
+{
+    @* Not submitted in phase 1. Field names are set up for model binding when saving arrives. *@
+    <form id="tag-form" method="post" onsubmit="return false;">
+        <section class="album-panel">
+            <div class="album-art">
+                @if (Model.CoverTrack is not null)
+                {
+                    <img src="@Model.ImageUrl(Model.CoverTrack)" width="200" height="200" alt="Album artwork" />
+                }
+                else
+                {
+                    <div class="art-placeholder" role="img" aria-label="No artwork">&#9835;</div>
+                }
+            </div>
+
+            <div class="album-fields">
+                <div class="mb-3">
+                    <label for="album-artist" class="form-label">Band name</label>
+                    <input type="text" id="album-artist" name="AlbumArtist" class="form-control" value="@Model.AlbumArtist" />
+                </div>
+                <div class="mb-3">
+                    <label for="album-name" class="form-label">Album name</label>
+                    <input type="text" id="album-name" name="AlbumName" class="form-control" value="@Model.AlbumName" />
+                </div>
+                <button type="button" id="apply-all" class="btn btn-outline-primary">Apply to all tracks</button>
+                <span id="apply-status" class="ms-2 text-success" role="status"></span>
+            </div>
+        </section>
+
+        <div class="table-responsive">
+            <table class="table table-sm align-middle track-grid">
+                <thead>
+                    <tr>
+                        <th scope="col"><span class="visually-hidden">Artwork</span></th>
+                        <th scope="col" class="col-track">Track</th>
+                        <th scope="col">Filename</th>
+                        <th scope="col">Track name</th>
+                        <th scope="col">Band name</th>
+                        <th scope="col">Album name</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    @for (var i = 0; i < Model.Tracks.Count; i++)
+                    {
+                        var track = Model.Tracks[i];
+                        <tr>
+                            <td class="thumb-cell">
+                                <input type="hidden" name="Tracks[@i].OriginalFileName" value="@track.FileName" />
+                                @if (track.HasPicture)
+                                {
+                                    <img src="@Model.ImageUrl(track)" width="40" height="40" loading="lazy" alt="" />
+                                }
+                                else
+                                {
+                                    <div class="thumb-placeholder" aria-hidden="true">&#9835;</div>
+                                }
+                            </td>
+                            <td class="col-track">
+                                <input type="text" name="Tracks[@i].TrackNumber" value="@track.TrackNumber"
+                                       class="form-control form-control-sm" inputmode="numeric" aria-label="Track number" />
+                            </td>
+                            <td>
+                                <input type="text" name="Tracks[@i].FileName" value="@track.FileName"
+                                       class="form-control form-control-sm" aria-label="Filename" />
+                                @if (track.Error is not null)
+                                {
+                                    <div class="form-text text-danger">@track.Error</div>
+                                }
+                            </td>
+                            <td>
+                                <input type="text" name="Tracks[@i].Title" value="@track.Title"
+                                       class="form-control form-control-sm" aria-label="Track name" />
+                            </td>
+                            <td>
+                                <input type="text" name="Tracks[@i].Artist" value="@track.Artist"
+                                       class="form-control form-control-sm track-artist" aria-label="Band name" />
+                            </td>
+                            <td>
+                                <input type="text" name="Tracks[@i].Album" value="@track.Album"
+                                       class="form-control form-control-sm track-album" aria-label="Album name" />
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+    </form>
+}
+
+@section Scripts {
+    <script>
+        (function () {
+            const uploadForm = document.getElementById('upload-form');
+            if (uploadForm) {
+                uploadForm.addEventListener('submit', function () {
+                    document.getElementById('upload-button').disabled = true;
+                    document.getElementById('upload-status').hidden = false;
+                });
+            }
+
+            const applyAll = document.getElementById('apply-all');
+            if (applyAll) {
+                let timer;
+                applyAll.addEventListener('click', function () {
+                    const artist = document.getElementById('album-artist').value;
+                    const album = document.getElementById('album-name').value;
+                    document.querySelectorAll('.track-artist').forEach(i => i.value = artist);
+                    document.querySelectorAll('.track-album').forEach(i => i.value = album);
+
+                    const status = document.getElementById('apply-status');
+                    status.textContent = 'Applied to all tracks';
+                    clearTimeout(timer);
+                    timer = setTimeout(() => status.textContent = '', 2500);
+                });
+            }
+        })();
+    </script>
+}
