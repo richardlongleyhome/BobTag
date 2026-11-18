@@ -37,11 +37,12 @@ in a later phase, saved. It is built gradually, in phases.
 | 1.2 | Files can also be loaded by choosing a folder, loading all MP3s in it. | Done |
 | 1.3 | Tracks are shown in track number order in a grid: track number, filename, track name, band name, album name. | Done |
 | 1.4 | Each row starts with a small thumbnail of the track's image. | Done |
-| 1.5 | Above the tracks, a panel shows a 200 × 200 album image (the album thumbnail if it exists, otherwise the first track's), with the band name and album name alongside. | Done |
+| 1.5 | Above the tracks, a panel shows a 200 × 200 album image (the album thumbnail if it exists, otherwise the first track's), with the band name and album name alongside. *Changed to 250 × 250 at the owner's request, to line up with the bottom of the album fields.* | Done |
 | 1.6 | All text fields are editable textboxes. | Done |
 | 1.7 | Clicking any image (album or track) opens a dialog to upload a new image. | Done |
 | 1.8 | The user can enter a CD identification code (e.g. `TNKR-1005`) to find the metadata online. If several albums match, show enough information to choose the right one, with a "none" option to cancel. Once chosen, fill the grid, keeping the previous data so a button can revert to how it was before the lookup. | Done |
 | 1.9 | No save functionality in Phase 1. | – |
+| 1.10 | Below the track listing, under the Filename column, a **Match Filenames to Track Names** checkbox. When ticked, the filename textboxes are read-only and each filename is generated from the track, e.g. track 1 "Let's Go" → `01 - Let's Go`. | Done |
 
 ### Cross-cutting (agreed in conversation, not in `BobTag.txt`)
 
@@ -86,12 +87,22 @@ Not yet specified. Saving the edited metadata back to the files is expected next
 - **Sort order:** by track number; tracks with no track number go last, sorted by filename. `3/12`-style values sort by
   the first number.
 - **Album panel values:** band and album name start as the most common non-empty value across the tracks.
+- **Album image size:** 250 × 250 (instead of the original 200 × 200) so it lines up with the bottom of the album
+  fields and the "Copies the band name…" note.
 - **Album image:** the embedded picture used by the most tracks; ties (including "all different") go to the earliest
   track in grid order. Front cover is preferred when a file has several pictures.
 - **Editable fields:** track number, filename, track name, band name, album name. The filename is editable now;
   renaming happens at save time.
 - **Apply to all tracks:** a button in the album panel copies the panel's band name, album name **and album image** to
   every row. Panel edits do not affect rows until this is clicked.
+- **Match Filenames to Track Names** (checkbox in the table footer, under the Filename column, off by default):
+  - When ticked, every filename textbox becomes read-only (greyed) and is set to `NN - Title.mp3`. The `.mp3`
+    extension is kept, matching the lookup's filenames. Numbers are zero-padded to at least two digits (more if
+    there are 100+ tracks). Only Windows-invalid filename characters are removed (see 3.4).
+  - A track with no track number gets just `Title.mp3`; a track with no title keeps its current filename.
+  - Filenames update live as titles or track numbers are edited, and after a lookup or *Revert lookup*.
+  - Unticking makes the filenames editable again and restores them to what they were before ticking.
+  - The checkbox is posted as `MatchFilenames` for the save phase.
 - **Layout:** album image | album fields | CD lookup, with a vertical separator before the lookup. Below ~992 px wide the
   lookup wraps underneath with a horizontal separator.
 

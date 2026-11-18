@@ -40,6 +40,9 @@ dotnet publish BobTag\BobTag.csproj -p:PublishProfile=Desktop
 - There is no test project. Verify server behaviour with `curl.exe` against a running instance. Razor Pages POSTs need
   the antiforgery token: take it from a page's form, and for fetch-style posts send it as the `RequestVerificationToken`
   header.
+- **To test page behaviour (JavaScript, layout, clicks)** use `tools\cdp.ps1`: it drives a headless Edge, reports
+  script errors, can do real mouse clicks and save a screenshot (view it with the Read tool). Node.js is not
+  installed, so this is also the way to catch JS errors. Use it before telling the owner a UI change works.
 - To test the published exe as friends would get it, copy `publish\BobTag.exe` **alone** to an empty folder and run it
   from there (e.g. with `--browser --urls ...` and check the CSS/JS URLs return non-empty content).
 

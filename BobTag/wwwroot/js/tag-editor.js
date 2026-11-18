@@ -96,6 +96,7 @@
     const albumSlot = document.querySelector('.album-art');
     const albumArtistInput = document.getElementById('album-artist');
     const albumNameInput = document.getElementById('album-name');
+    const trackRows = Array.from(document.querySelectorAll('.track-row'));
 
     // ---- Shared helpers ----------------------------------------------------------------------
 
@@ -190,6 +191,52 @@
         status.textContent = 'Applied to all tracks';
         clearTimeout(applyTimer);
         applyTimer = setTimeout(() => status.textContent = '', 2500);
+    });
+
+    // ---- Match Filenames to Track Names ------------------------------------------------------
+
+    const matchFilenames = document.getElementById('match-filenames');
+    const filenamesBeforeMatch = new Map();
+
+    /** "01 - Let's Go.mp3"; just "Let's Go.mp3" without a track number; null (leave as is) without a title. */
+    function matchedFileName(row, width) {
+        const title = safeFileName(row.querySelector('.track-title').value);
+        if (!title) return null;
+        const number = parseInt(row.querySelector('.track-number').value, 10);
+        const prefix = number > 0 ? `${String(number).padStart(width, '0')} - ` : '';
+        return `${prefix}${title}.mp3`;
+    }
+
+    /** When the box is ticked, regenerates every filename from its row's track number and title. */
+    function applyMatchedFilenames() {
+        if (!matchFilenames.checked) return;
+        const numbers = trackRows.map(r => parseInt(r.querySelector('.track-number').value, 10)).filter(n => n > 0);
+        const width = Math.max(2, String(Math.max(trackRows.length, ...numbers)).length);
+        trackRows.forEach(row => {
+            const name = matchedFileName(row, width);
+            if (name) row.querySelector('.track-filename').value = name;
+        });
+    }
+
+    matchFilenames.addEventListener('change', () => {
+        trackRows.forEach(row => {
+            const input = row.querySelector('.track-filename');
+            if (matchFilenames.checked) {
+                filenamesBeforeMatch.set(input, input.value);
+                input.readOnly = true;
+            } else {
+                // Unticking puts back the filenames as they were before ticking.
+                input.readOnly = false;
+                if (filenamesBeforeMatch.has(input)) input.value = filenamesBeforeMatch.get(input);
+            }
+        });
+        if (!matchFilenames.checked) filenamesBeforeMatch.clear();
+        applyMatchedFilenames();
+    });
+
+    // Keep filenames in step while titles or track numbers are typed.
+    tagForm.addEventListener('input', e => {
+        if (e.target.matches('.track-title, .track-number')) applyMatchedFilenames();
     });
 
     // ---- Change image dialog -----------------------------------------------------------------
@@ -320,7 +367,6 @@
     const releaseDialog = bootstrap.Modal.getOrCreateInstance(document.getElementById('release-dialog'));
     const releaseList = document.getElementById('release-list');
     const releaseSummary = document.getElementById('release-summary');
-    const trackRows = Array.from(document.querySelectorAll('.track-row'));
 
     let snapshot = null;
 
@@ -534,6 +580,8 @@
                 row.classList.remove('table-warning');
             }
         });
+
+        applyMatchedFilenames();
     }
 
     function hasAnyArtwork() {
@@ -602,6 +650,9 @@
             warning.hidden = w.hidden;
             w.row.classList.toggle('table-warning', !w.hidden);
         });
+
+        // If filenames are being matched to track names, keep them consistent with the restored titles.
+        applyMatchedFilenames();
 
         snapshot = null;
         revertButton.hidden = true;

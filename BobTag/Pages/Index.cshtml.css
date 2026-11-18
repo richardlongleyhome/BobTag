@@ -20,8 +20,8 @@
 
 .album-art img,
 .art-placeholder {
-    width: 200px;
-    height: 200px;
+    width: 250px;
+    height: 250px;
     object-fit: cover;
     border-radius: 4px;
     border: 1px solid #dee2e6;
@@ -61,12 +61,19 @@
     width: 5rem;
 }
 
-.track-grid input {
+/* Textboxes only - not the "Match Filenames" checkbox in the footer. */
+.track-grid input.form-control {
     min-width: 8rem;
 }
 
-.track-grid .col-track input {
+.track-grid .col-track input.form-control {
     min-width: 3.5rem;
+}
+
+/* Filenames locked by "Match Filenames to Track Names". */
+.track-grid input.track-filename[readonly] {
+    background-color: #e9ecef;
+    color: #495057;
 }
 
 /* ---- Online lookup ---- */

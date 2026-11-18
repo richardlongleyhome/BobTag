@@ -49,7 +49,7 @@ else
                        value="@(Model.CoverTrack is null ? "" : "track:" + Model.CoverTrack.FileName)" />
                 <button type="button" class="image-button" data-image-label="Album image" title="Change album image">
                     <img src="@(Model.CoverTrack is null ? null : Model.ImageUrl(Model.CoverTrack))"
-                         width="200" height="200" alt="Album artwork" hidden="@(Model.CoverTrack is null)" />
+                         width="250" height="250" alt="Album artwork" hidden="@(Model.CoverTrack is null)" />
                     <span class="art-placeholder slot-placeholder" hidden="@(Model.CoverTrack is not null)" aria-hidden="true">&#9835;</span>
                     <span class="image-hint">Change image</span>
                 </button>
@@ -140,6 +140,18 @@ else
                         </tr>
                     }
                 </tbody>
+                <tfoot>
+                    <tr>
+                        <td class="border-0"></td>
+                        <td class="border-0"></td>
+                        <td class="border-0" colspan="4">
+                            <div class="form-check mt-1">
+                                <input class="form-check-input" type="checkbox" id="match-filenames" name="MatchFilenames" value="true" />
+                                <label class="form-check-label" for="match-filenames">Match Filenames to Track Names</label>
+                            </div>
+                        </td>
+                    </tr>
+                </tfoot>
             </table>
         </div>
     </form>
