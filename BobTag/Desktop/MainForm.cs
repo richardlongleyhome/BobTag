@@ -19,7 +19,7 @@ internal static class DesktopHost
 }
 
 /// <summary>The desktop window: a WebView2 browser control showing the locally hosted app.</summary>
-internal sealed class MainForm : Form
+public sealed class MainForm : Form
 {
     private const string AppName = "BobTag";
     private const string RuntimeDownloadUrl = "https://go.microsoft.com/fwlink/p/?LinkId=2124703";
@@ -27,9 +27,14 @@ internal sealed class MainForm : Form
     private readonly Uri _appUrl;
     private readonly WebView2 _webView = new() { Dock = DockStyle.Fill };
 
+    /// <summary>The open BobTag window, so dialogs can be shown on top of it. Null in browser mode.</summary>
+    public static MainForm? Current { get; private set; }
+
     public MainForm(Uri appUrl)
     {
         _appUrl = appUrl;
+        Current = this;
+        FormClosed += (_, _) => Current = null;
 
         Text = AppName;
         StartPosition = FormStartPosition.CenterScreen;

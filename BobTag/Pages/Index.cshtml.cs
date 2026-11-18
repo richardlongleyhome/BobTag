@@ -1,3 +1,4 @@
+using BobTag.Desktop;
 using BobTag.Models;
 using BobTag.Services;
 using Microsoft.AspNetCore.Mvc;
@@ -18,8 +19,18 @@ public class IndexModel(BatchStore store) : PageModel
     /// <summary>The track whose picture is shown as the large album image, if any track has one.</summary>
     public TrackInfo? CoverTrack { get; private set; }
 
+    /// <summary>The folder the album's files are in (where saves go).</summary>
+    public string Folder { get; private set; } = "";
+
     [TempData]
     public string? ErrorMessage { get; set; }
+
+    /// <summary>Shown after the page reloads following "Overwrite Files".</summary>
+    [TempData]
+    public string? SaveMessage { get; set; }
+
+    [TempData]
+    public bool? SaveHadFailures { get; set; }
 
     public IActionResult OnGet(Guid? batch)
     {
@@ -34,6 +45,7 @@ public class IndexModel(BatchStore store) : PageModel
         }
 
         BatchId = batch;
+        Folder = store.GetManifest(batch.Value)?.Folder ?? "";
         Tracks = paths
             .Select(TagReader.Read)
             .OrderBy(t => t.TrackSort == 0)
@@ -53,17 +65,91 @@ public class IndexModel(BatchStore store) : PageModel
         return Page();
     }
 
-    public async Task<IActionResult> OnPostUploadAsync(List<IFormFile> files, CancellationToken ct)
+    // ---- Loading (Windows dialogs, so the files' location is known for saving) ----
+
+    public IActionResult OnPostChooseFiles([FromServices] FileDialogService dialogs)
     {
-        var batch = await store.SaveAsync(files, ct);
-        if (batch is null)
+        var paths = dialogs.ChooseMp3Files();
+        if (paths is null)
+            return new JsonResult(new { cancelled = true });
+
+        var mp3s = paths.Where(IsMp3).ToList();
+        return mp3s.Count == 0 ? LoadError("None of the chosen files are MP3s.") : LoadBatch(mp3s);
+    }
+
+    public IActionResult OnPostChooseFolder([FromServices] FileDialogService dialogs)
+    {
+        var folder = dialogs.ChooseFolder();
+        return folder is null ? new JsonResult(new { cancelled = true }) : LoadFolder(folder);
+    }
+
+    /// <summary>
+    /// Development only: loads a folder by path, without a dialog, so the app can be tested automatically
+    /// (see tools/cdp.ps1). Not available in the published app.
+    /// </summary>
+    public IActionResult OnPostDevLoadFolder(string folder, [FromServices] IWebHostEnvironment environment) =>
+        environment.IsDevelopment() && Directory.Exists(folder) ? LoadFolder(folder) : NotFound();
+
+    private JsonResult LoadFolder(string folder)
+    {
+        // Only MP3s directly in the folder; subfolders (e.g. CD1/CD2) are skipped.
+        var mp3s = Directory.EnumerateFiles(folder).Where(IsMp3).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        if (mp3s.Count > 0)
+            return LoadBatch(mp3s);
+
+        var inSubfolders = Directory.EnumerateFiles(folder, "*.mp3", SearchOption.AllDirectories).Any();
+        return LoadError(inSubfolders
+            ? "That folder has no MP3s directly in it (only in its subfolders). Choose the subfolder instead."
+            : "That folder has no MP3 files in it.");
+    }
+
+    private JsonResult LoadBatch(IReadOnlyList<string> paths) =>
+        new(new { url = Url.Page("/Index", new { batch = store.Create(paths) }) });
+
+    private JsonResult LoadError(string message) => new(new { error = message });
+
+    /// <summary>MP3s only, skipping hidden/system files and macOS "._" metadata files.</summary>
+    private static bool IsMp3(string path)
+    {
+        if (!string.Equals(Path.GetExtension(path), ".mp3", StringComparison.OrdinalIgnoreCase)
+            || Path.GetFileName(path).StartsWith("._", StringComparison.Ordinal))
+            return false;
+        var attributes = System.IO.File.GetAttributes(path);
+        return (attributes & (FileAttributes.Hidden | FileAttributes.System)) == 0;
+    }
+
+    // ---- Saving ----
+
+    /// <summary>Checks a save and describes what it would do, without changing anything.</summary>
+    public IActionResult OnPostPlanSave(Guid batch, SaveMode mode, SaveRequest request, [FromServices] SaveService saver) =>
+        new JsonResult(saver.Plan(batch, request, mode));
+
+    public IActionResult OnPostSave(Guid batch, SaveMode mode, ZipChoice zipChoice, SaveRequest request, [FromServices] SaveService saver)
+    {
+        var result = saver.Save(batch, request, mode, zipChoice);
+
+        // Overwriting changes the files (and maybe their names), so the page reloads from disk afterwards;
+        // the outcome is shown after the reload.
+        if (result.Reload)
         {
-            ErrorMessage = "No MP3 files were selected.";
-            return RedirectToPage();
+            SaveHadFailures = result.Failures.Count > 0;
+            SaveMessage = result.Failures.Count == 0
+                ? result.Message
+                : result.Message + " Some files could not be saved: " + string.Join("; ", result.Failures);
         }
 
-        // Redirect so a page refresh doesn't re-upload the files.
-        return RedirectToPage(new { batch });
+        return new JsonResult(result);
+    }
+
+    /// <summary>Opens Explorer with the last saved zip selected.</summary>
+    public IActionResult OnPostShowInFolder(Guid batch)
+    {
+        var path = store.GetManifest(batch)?.LastSavedPath;
+        if (path is null || !System.IO.File.Exists(path))
+            return NotFound();
+
+        System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{path}\"");
+        return new OkResult();
     }
 
     public IActionResult OnGetImage(Guid batch, string file)

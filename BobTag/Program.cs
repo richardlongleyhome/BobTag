@@ -67,13 +67,10 @@ public static class Program
             builder.WebHost.UseUrls("http://127.0.0.1:0");
         }
 
-        // An album of MP3s can easily exceed the default 30 MB request limit.
-        const long maxUploadBytes = 2L * 1024 * 1024 * 1024; // 2 GB
-        builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = maxUploadBytes);
-        builder.Services.Configure<FormOptions>(o => o.MultipartBodyLengthLimit = maxUploadBytes);
-
         builder.Services.AddRazorPages();
         builder.Services.AddSingleton<BatchStore>();
+        builder.Services.AddSingleton<FileDialogService>();
+        builder.Services.AddSingleton<SaveService>();
 
         // MusicBrainz asks apps to identify themselves; MusicBrainz:Contact (email or URL) is optional.
         builder.Services.AddHttpClient<MusicBrainzClient>(client =>

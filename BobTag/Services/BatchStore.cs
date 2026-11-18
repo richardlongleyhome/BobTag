@@ -1,16 +1,43 @@
+using System.Collections.Concurrent;
+using System.Text.Json;
+
 namespace BobTag.Services;
 
+/// <summary>One loaded album: where its files are, plus BobTag's working folder for it.</summary>
+public class BatchManifest
+{
+    /// <summary>The folder the MP3s are in (saves go here).</summary>
+    public string Folder { get; set; } = "";
+
+    public List<BatchFile> Files { get; set; } = [];
+
+    /// <summary>The most recent zip saved for this album, for "Show in folder".</summary>
+    public string? LastSavedPath { get; set; }
+}
+
+public class BatchFile
+{
+    /// <summary>File name, used as the track's key on the page.</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>Full path of the original file.</summary>
+    public string Path { get; set; } = "";
+}
+
 /// <summary>
-/// Stores each uploaded batch of MP3s in its own temp folder, identified by a GUID.
-/// Later phases write edited tags back to these files before returning them to the user.
+/// Keeps track of each loaded album ("batch"). The MP3s stay where they are; each batch has a working folder,
+/// <c>%TEMP%\BobTag\&lt;batch id&gt;\</c>, holding a manifest of the files' locations, replacement images and
+/// temporary files used while saving.
 /// </summary>
 public class BatchStore
 {
     private static readonly TimeSpan MaxAge = TimeSpan.FromHours(24);
+    private const string ManifestFile = "manifest.json";
+    private const string PendingFolder = "pending";
 
     private readonly string _root;
     private readonly ILogger<BatchStore> _logger;
-    private readonly System.Collections.Concurrent.ConcurrentBag<Guid> _createdBatches = [];
+    private readonly ConcurrentBag<Guid> _createdBatches = [];
 
     public BatchStore(ILogger<BatchStore> logger)
     {
@@ -19,59 +46,56 @@ public class BatchStore
         Directory.CreateDirectory(_root);
     }
 
-    /// <summary>
-    /// Saves the MP3s among <paramref name="files"/> into a new batch folder.
-    /// Returns the batch id, or null if no MP3 files were supplied.
-    /// </summary>
-    public async Task<Guid?> SaveAsync(IEnumerable<IFormFile> files, CancellationToken ct)
+    /// <summary>Creates a batch for MP3 files that are all in one folder.</summary>
+    public Guid Create(IReadOnlyList<string> paths)
     {
         CleanupOldBatches();
 
         var id = Guid.NewGuid();
-        var dir = BatchDir(id);
-        Directory.CreateDirectory(dir);
+        Directory.CreateDirectory(BatchDir(id));
 
-        var saved = 0;
-        foreach (var file in files)
+        var manifest = new BatchManifest
         {
-            var name = SanitiseFileName(file.FileName);
-            if (file.Length == 0 || !name.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase))
-                continue;
-
-            await using var stream = File.Create(UniquePath(dir, name));
-            await file.CopyToAsync(stream, ct);
-            saved++;
-        }
-
-        if (saved == 0)
-        {
-            Directory.Delete(dir, recursive: true);
-            return null;
-        }
+            Folder = Path.GetDirectoryName(paths[0]) ?? "",
+            Files = paths.Select(p => new BatchFile { Name = Path.GetFileName(p), Path = p }).ToList(),
+        };
+        SaveManifest(id, manifest);
 
         _createdBatches.Add(id);
         return id;
     }
 
-    /// <summary>Full paths of the MP3s in a batch, or null if the batch doesn't exist.</summary>
-    public IReadOnlyList<string>? GetMp3Paths(Guid id)
+    public BatchManifest? GetManifest(Guid id)
     {
-        var dir = BatchDir(id);
-        return Directory.Exists(dir) ? Directory.GetFiles(dir, "*.mp3") : null;
+        var path = Path.Combine(BatchDir(id), ManifestFile);
+        return File.Exists(path) ? JsonSerializer.Deserialize<BatchManifest>(File.ReadAllText(path)) : null;
     }
 
-    /// <summary>
-    /// Full path of a single file in a batch, or null if it doesn't exist.
-    /// Rejects anything that isn't a plain file name, so callers can't escape the batch folder.
-    /// </summary>
-    public string? GetFilePath(Guid id, string fileName)
+    public void SaveManifest(Guid id, BatchManifest manifest) =>
+        File.WriteAllText(Path.Combine(BatchDir(id), ManifestFile), JsonSerializer.Serialize(manifest));
+
+    /// <summary>Full paths of the batch's MP3s that still exist, or null if the batch doesn't exist.</summary>
+    public IReadOnlyList<string>? GetMp3Paths(Guid id) =>
+        GetManifest(id)?.Files.Select(f => f.Path).Where(File.Exists).ToList();
+
+    /// <summary>Full path of one of the batch's files, by name, or null if unknown or missing.</summary>
+    public string? GetFilePath(Guid id, string? fileName)
     {
-        if (string.IsNullOrEmpty(fileName) || Path.GetFileName(fileName) != fileName)
+        if (string.IsNullOrEmpty(fileName))
             return null;
-
-        var path = Path.Combine(BatchDir(id), fileName);
-        return File.Exists(path) ? path : null;
+        var file = GetManifest(id)?.Files.FirstOrDefault(f => string.Equals(f.Name, fileName, StringComparison.OrdinalIgnoreCase));
+        return file is not null && File.Exists(file.Path) ? file.Path : null;
     }
+
+    /// <summary>Creates an empty temporary folder inside the batch's working folder.</summary>
+    public string CreateWorkFolder(Guid id)
+    {
+        var dir = Path.Combine(BatchDir(id), "work-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    public void DeleteWorkFolder(string dir) => TryDelete(dir);
 
     /// <summary>
     /// Stores a replacement image (already resized to JPEG by the browser) in the batch's pending folder.
@@ -104,34 +128,14 @@ public class BatchStore
         return File.Exists(path) ? path : null;
     }
 
-    /// <summary>Deletes the batches uploaded while this app was running. Called when the app shuts down.</summary>
+    /// <summary>Deletes the working folders of batches loaded while this app was running. Called at shutdown.</summary>
     public void DeleteCreatedBatches()
     {
         foreach (var id in _createdBatches)
             TryDelete(BatchDir(id));
     }
 
-    private const string PendingFolder = "pending";
-
     private string BatchDir(Guid id) => Path.Combine(_root, id.ToString("N"));
-
-    private static string SanitiseFileName(string fileName)
-    {
-        var name = Path.GetFileName(fileName);
-        foreach (var c in Path.GetInvalidFileNameChars())
-            name = name.Replace(c, '_');
-        return name;
-    }
-
-    private static string UniquePath(string dir, string name)
-    {
-        var path = Path.Combine(dir, name);
-        var stem = Path.GetFileNameWithoutExtension(name);
-        var ext = Path.GetExtension(name);
-        for (var n = 2; File.Exists(path); n++)
-            path = Path.Combine(dir, $"{stem} ({n}){ext}");
-        return path;
-    }
 
     private void CleanupOldBatches()
     {

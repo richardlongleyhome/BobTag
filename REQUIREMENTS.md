@@ -11,8 +11,8 @@ This is the **source of truth** for what BobTag does and why.
 
 ## 1. Overview
 
-BobTag is a web page that takes a batch of MP3 files (typically one album) and lets the metadata be edited and,
-in a later phase, saved. It is built gradually, in phases.
+BobTag takes a batch of MP3 files (typically one album), lets the metadata be edited, and saves it, either as a zip of
+edited copies or by overwriting the original files. It runs as a Windows desktop app and is built in phases.
 
 ### Technology
 
@@ -29,7 +29,7 @@ in a later phase, saved. It is built gradually, in phases.
 
 ## 2. Requirements by phase
 
-### Phase 1 – Loading and editing (no save)
+### Phase 1 – Loading and editing
 
 | # | Requirement (from `BobTag.txt`) | Status |
 |---|---|---|
@@ -44,16 +44,19 @@ in a later phase, saved. It is built gradually, in phases.
 | 1.9 | No save functionality in Phase 1. | – |
 | 1.10 | Below the track listing, under the Filename column, a **Match Filenames to Track Names** checkbox. When ticked, the filename textboxes are read-only and each filename is generated from the track, e.g. track 1 "Let's Go" → `01 - Let's Go`. | Done |
 
+### Phase 2 – Saving
+
+| # | Requirement (agreed in conversation) | Status |
+|---|---|---|
+| 2.1 | Two save options as buttons under the CD lookup controls, aligned at the bottom of the album panel so they sit just above the track listing. | Done |
+| 2.2 | **Save to Zip:** save the edited tracks to a zip in the same folder as the files. | Done |
+| 2.3 | **Overwrite Files:** write the edits into the original files. If a filename has changed, the original file is updated *and renamed* (no duplicate is left behind), and the confirmation explains this. | Done |
+
 ### Cross-cutting (agreed in conversation, not in `BobTag.txt`)
 
 | # | Requirement | Status |
 |---|---|---|
 | X.1 | Can be given to a few friends without paying for web hosting: a desktop app delivered as a single file. | Done |
-
-### Later phases
-
-Not yet specified. Saving the edited metadata back to the files is expected next (see
-[Notes for the save phase](#5-notes-for-the-save-phase)).
 
 ---
 
@@ -61,38 +64,39 @@ Not yet specified. Saving the edited metadata back to the files is expected next
 
 ### 3.1 Loading files
 
-- **Browser upload.** Files are chosen in the browser and uploaded to the server, which reads the tags.
-  (Considered: reading a server-side folder path; reading tags in the browser only.)
-- **Batch storage.** Each upload is stored in its own temp folder, `%TEMP%\BobTag\<batch id>\`. The page URL carries
-  the batch id (`/?batch=<guid>`). Batch folders older than 24 hours are deleted on the next upload.
-- **Upload limit** raised to 2 GB so a whole album fits.
-- **Two load buttons:** *Choose files…* and *Choose folder…*. Choosing loads immediately (no separate Load button).
-- **Folder loading takes only MP3s directly in the chosen folder.** Other files (cover images, `desktop.ini`, etc.) are
-  filtered out in the browser and never uploaded. Subfolders are skipped (avoids mixing `CD1`/`CD2`); if MP3s exist only
-  in subfolders, the user is told to choose the subfolder.
-- The browser's own "Upload N files to this site?" prompt counts *all* files in the folder, including hidden ones and
-  subfolders, so its number can be higher than the number of MP3s. This is browser behaviour and was accepted as-is
-  (the newer File System Access API was considered and rejected).
+- **Windows dialogs, not the browser's picker.** *Choose files…* and *Choose folder…* ask the server to show a Windows
+  open-file / folder dialog (`FileDialogService`), because the browser's picker hides where files are, and saving needs
+  to know. In desktop mode the dialog belongs to the BobTag window; in browser mode (development on the same PC) it
+  appears on top of everything. The dialogs remember the last folder used (starting in Music).
+  *This replaced the original browser upload (agreed 2026-11-18). The browser's "Upload N files?" prompt is gone.*
+- **Files stay where they are.** Nothing is copied on load; tags and pictures are read from the original files.
+- **Batch:** each loaded album gets an id (`/?batch=<guid>`) and a working folder `%TEMP%\BobTag\<id>\` holding a
+  manifest of the files' locations, replacement images (`pending\`) and temporary files used while saving. Working
+  folders are deleted when the app closes, and any older than 24 hours on the next load.
+- **One folder per album:** all files come from one folder (the dialogs only allow that); saves go to that folder,
+  shown under the save buttons.
+- **Folder loading takes only MP3s directly in the chosen folder.** Subfolders are skipped (avoids mixing
+  `CD1`/`CD2`); if MP3s exist only in subfolders, the user is told to choose the subfolder. Hidden/system files and
+  macOS `._` files are ignored.
 - **Loading again:** the load buttons only appear when nothing is loaded. Once an album is loaded, a **New Album**
   button in the header returns to the empty load page. If any field or image has been changed, it first asks for
   confirmation that the changes will be lost.
-- Duplicate filenames in one upload get ` (2)`, ` (3)`… appended. A file that can't be read as an MP3 is still listed,
-  with an error under its filename.
+- A file that can't be read as an MP3 is still listed, with an error under its filename.
 
 ### 3.2 Grid and album panel
 
 - **Band name = the Artist tag** everywhere (grid and panel). The owner's albums are single-artist, so Artist and
-  Album Artist are treated as one field. If Artist is empty, Album Artist is shown instead.
-  *When saving, the value is to be written to both Artist and Album Artist.*
+  Album Artist are treated as one field. If Artist is empty, Album Artist is shown instead. When saving, the value is
+  written to **both** Artist and Album Artist.
 - **Sort order:** by track number; tracks with no track number go last, sorted by filename. `3/12`-style values sort by
   the first number.
-- **Album panel values:** band and album name start as the most common non-empty value across the tracks.
+- **Album panel values:** band and album name start as the most common non-empty value across the tracks. The panel is
+  an editing aid: only the per-track values are saved.
 - **Album image size:** 250 × 250 (instead of the original 200 × 200) so it lines up with the bottom of the album
   fields and the "Copies the band name…" note.
 - **Album image:** the embedded picture used by the most tracks; ties (including "all different") go to the earliest
   track in grid order. Front cover is preferred when a file has several pictures.
-- **Editable fields:** track number, filename, track name, band name, album name. The filename is editable now;
-  renaming happens at save time.
+- **Editable fields:** track number, filename, track name, band name, album name.
 - **Apply to all tracks:** a button in the album panel copies the panel's band name, album name **and album image** to
   every row. Panel edits do not affect rows until this is clicked.
 - **Match Filenames to Track Names** (checkbox in the table footer, under the Filename column, off by default):
@@ -102,9 +106,10 @@ Not yet specified. Saving the edited metadata back to the files is expected next
   - A track with no track number gets just `Title.mp3`; a track with no title keeps its current filename.
   - Filenames update live as titles or track numbers are edited, and after a lookup or *Revert lookup*.
   - Unticking makes the filenames editable again and restores them to what they were before ticking.
-  - The checkbox is posted as `MatchFilenames` for the save phase.
-- **Layout:** album image | album fields | CD lookup, with a vertical separator before the lookup. Below ~992 px wide the
-  lookup wraps underneath with a horizontal separator.
+  - If titles are already `????` in the files (lost by an older tagging tool), the `?` characters are removed from the
+    filename; looking the CD up online restores proper titles. Accepted as expected behaviour.
+- **Layout:** album image | album fields | CD lookup + save buttons, with a vertical separator before the lookup column.
+  Below ~992 px wide the lookup column wraps underneath with a horizontal separator.
 
 ### 3.3 Replacing images
 
@@ -137,7 +142,7 @@ Not yet specified. Saving the edited metadata back to the files is expected next
   filename; and the cover art.
 - **Filenames:** `01 - Title.mp3` (zero-padded to at least two digits). Only characters Windows does not allow in
   filenames are removed (`\ / : * ? " < > |`, control characters, trailing dots/spaces). **Japanese, Korean and all other
-  scripts are kept.**
+  scripts are kept.** (Replacing them with full-width equivalents, e.g. `?` → `？`, was offered and is available if wanted.)
 - **Track matching:** by the track number currently in each row; rows without a match take the remaining album tracks in
   order. A row is highlighted with a note if no album track matches, or if the file's length differs from the album
   track's by more than **10 seconds**. The status line warns if the album and the batch have different track counts.
@@ -149,7 +154,10 @@ Not yet specified. Saving the edited metadata back to the files is expected next
 
 ### 3.5 Text and languages
 
-- Japanese, Korean and other non-Latin text must work throughout: display, lookup, filenames and (later) saved tags.
+- Japanese, Korean and other non-Latin text must work throughout: display, lookup, filenames, zip entry names and
+  saved tags. (Verified: Windows Explorer shows saved Japanese titles correctly.)
+- Possible issue: older Japanese MP3s may have tags stored in Shift-JIS and appear garbled when loaded. Detection can be
+  added if this is seen with real files.
 
 ### 3.6 Desktop app
 
@@ -158,14 +166,13 @@ Not yet specified. Saving the edited metadata back to the files is expected next
 - **Windows only**, using **WebView2** (the Edge engine built into Windows 10/11). Photino was considered for macOS
   support but none of the intended users need it.
 - **One project, two modes:** started normally, BobTag opens as a desktop window; started with `--browser` it runs as an
-  ordinary website (kept for development/debugging). Visual Studio launch profiles: *Desktop*, *Browser (http)*,
-  *Browser (https)*.
+  ordinary website (kept for development/debugging, on the same PC). Visual Studio launch profiles: *Desktop*,
+  *Browser (http)*, *Browser (https)*.
 - **Desktop mode** runs the web server on `127.0.0.1` on a random free port (not reachable from other machines), without
   HTTPS, and shows it in a WebView2 window (1280 × 860, minimum 800 × 600). The window title follows the page title.
   Links to other sites open in the user's normal browser. Dev tools are available in Debug builds only.
 - WebView2's browser data is kept in `%LOCALAPPDATA%\BobTag\WebView2`, so nothing is created next to the exe.
 - If the WebView2 runtime is missing, a message explains where to download it.
-- **Uploaded batches are deleted when the app closes** (both modes); the 24-hour cleanup still catches leftovers.
 - **Page chrome:** the template's navigation bar, footer and Privacy page were removed. Once an album is loaded, a
   header shows the Bob logo (`wwwroot/images/bob.png`, a cork with a smiley face, displayed 50 px high, stored at
   100 px for sharp high-DPI display) followed by the **New Album** button. The load page has no header.
@@ -175,6 +182,39 @@ Not yet specified. Saving the edited metadata back to the files is expected next
 - **Unsigned:** Windows SmartScreen shows "Windows protected your PC" the first time; users click **More info → Run
   anyway**. A code-signing certificate was judged not worth the cost for a few users.
 
+### 3.7 Saving
+
+- **Two buttons**, at the bottom of the lookup column (just above the track listing): **Save to Zip** (primary) and
+  **Overwrite Files** (red outline). The target folder is shown underneath.
+- *Supersedes the earlier note "original files are never modified": the owner chose to offer overwriting as an
+  explicit option, with a confirmation. Save to Zip remains the way to keep originals untouched.*
+- **Checks first (nothing is changed if any fail):** empty or invalid filenames (Windows-forbidden characters),
+  non-numeric track numbers, two tracks with the same new name, a rename onto a different file already in the folder
+  (overwrite only), and files that have disappeared since loading. Problems are listed in a dialog.
+- **Unapplied panel edits:** if the band name, album name or album image in the panel was changed but differs from some
+  tracks, the confirmation warns that it hasn't been applied to all tracks (the user can still save).
+- **What is written:** title, band name (to **both** Artist and Album Artist), album, track number (empty = removed),
+  and the picture if changed (as the single front cover; other embedded pictures are replaced). Tags are **ID3v2.3 in
+  Unicode** (UTF-16), for the best compatibility with Windows and players. The old **ID3v1 tag is removed** (it can't
+  hold non-Latin text, which is how `????` titles happen). Filenames typed without an extension get `.mp3` added.
+- **Save to Zip:**
+  - Edited copies of **all** tracks, with their new filenames, in `BobTag.zip` in the album's folder. The originals are
+    not touched. Entry names are UTF-8 (Japanese/Korean survive); MP3s are stored uncompressed (they don't compress).
+  - If `BobTag.zip` exists, a dialog offers **Replace it**, **Save as BobTag(2).zip** (the next free number: `(3)`, …)
+    or **Cancel**.
+  - Afterwards, the status shows where it was saved and a **Show in folder** button opens Explorer with it selected.
+- **Overwrite Files:**
+  - A confirmation lists each file that will change ("c.mp3 → 01 - First Song.mp3 (tags updated and renamed)",
+    "a.mp3 (tags updated)"), warns that it **can't be undone**, explains that renamed files get the new name and the old
+    names will no longer exist, and points to Save to Zip for keeping originals. *Overwrite Files* / *Cancel*.
+  - **Renaming:** the original file is updated and renamed; no duplicate is left (owner's choice).
+  - Only files that actually change are rewritten; if nothing changed, it says so.
+  - **Safe writing:** each file is edited as a temporary copy in the same folder and then swapped in
+    (`File.Replace`), so a crash or a locked file can't leave a half-written MP3. Renames go via temporary names, so
+    swapping two filenames or changing only letter case works. A file that fails (e.g. open in a player) is reported;
+    the others are still saved.
+  - Afterwards the page reloads from disk (new names and tags) and shows the result at the top.
+
 ---
 
 ## 4. Implementation map
@@ -182,59 +222,47 @@ Not yet specified. Saving the edited metadata back to the files is expected next
 | Area | Files |
 |---|---|
 | Page, handlers | `BobTag/Pages/Index.cshtml`, `Index.cshtml.cs`, `Index.cshtml.css` |
-| Page behaviour | `BobTag/wwwroot/js/tag-editor.js` (loading, image dialog, apply to all, lookup, revert) |
-| Release picker styles | `BobTag/wwwroot/css/site.css` (items are created by script, so not in scoped CSS) |
-| Batch storage | `BobTag/Services/BatchStore.cs` |
-| Tag reading | `BobTag/Services/TagReader.cs`, `BobTag/Models/TrackInfo.cs` |
+| Page behaviour | `BobTag/wwwroot/js/tag-editor.js` (loading, image dialog, apply to all, lookup, revert, match filenames, saving) |
+| Script-created element styles | `BobTag/wwwroot/css/site.css` (release picker, save dialog lists, header logo) |
+| Batches | `BobTag/Services/BatchStore.cs` (manifest of file locations, pending images, work folders) |
+| Windows dialogs | `BobTag/Desktop/FileDialogService.cs` |
+| Tag reading / writing | `BobTag/Services/TagReader.cs`, `BobTag/Services/TagWriter.cs`, `BobTag/Models/TrackInfo.cs` |
+| Saving | `BobTag/Services/SaveService.cs`, `BobTag/Models/SaveRequest.cs` |
 | MusicBrainz | `BobTag/Services/MusicBrainzClient.cs` |
-| Startup and modes | `BobTag/Program.cs` (desktop vs `--browser`, upload limits, services, content root) |
+| Startup and modes | `BobTag/Program.cs` (desktop vs `--browser`, services, content root) |
 | Desktop window | `BobTag/Desktop/MainForm.cs` (WebView2 window, external links, runtime-missing message) |
 | Layout | `BobTag/Pages/Shared/_Layout.cshtml(.css)` (header with logo and New Album button) |
 | Configuration | `BobTag/appsettings.json`, `BobTag/Properties/launchSettings.json` |
 | Packaging | `BobTag/Properties/PublishProfiles/Desktop.pubxml`; bundling targets in `BobTag/BobTag.csproj` |
+| Testing tools | `tools/cdp.ps1` (headless Edge driver), `tools/inspect-tags.cs` (dump tags of a folder or zip) |
 
 ### Page handlers (`/` = `Index`)
 
 | Handler | Purpose |
 |---|---|
 | `GET /` | Load page, or the editor when `?batch=` is given |
-| `POST ?handler=Upload` | Upload MP3s, redirect to `/?batch=<id>` |
+| `POST ?handler=ChooseFiles` / `ChooseFolder` | Show a Windows dialog, create a batch, return `{ url }` (or `{ cancelled }` / `{ error }`) |
+| `POST ?handler=DevLoadFolder&folder` | **Development only:** load a folder by path without a dialog (for automated testing) |
 | `GET ?handler=Image&batch&file` | A track's embedded picture |
 | `POST ?handler=UploadImage&batch` | Store a replacement image (JPEG), returns `{ imageRef, url }` |
 | `GET ?handler=PendingImage&batch&id` | A stored replacement image |
 | `GET ?handler=Lookup&code` | Search MusicBrainz, returns `{ choices }` |
 | `GET ?handler=Release&id&disc` | A release's track list |
 | `GET ?handler=CoverArt&id` | Front cover from the Cover Art Archive (proxied) |
+| `POST ?handler=PlanSave&batch&mode` | Check a save and describe it (errors, changed files, zip name/exists) without changing anything |
+| `POST ?handler=Save&batch&mode&zipChoice` | Save (`mode` = `Zip`/`Overwrite`; `zipChoice` = `New`/`Replace`/`Numbered`) |
+| `POST ?handler=ShowInFolder&batch` | Open Explorer with the last saved zip selected |
 
-### Form field names (for the save phase)
+### Form field names
 
-The editor's inputs are already named for model binding: `AlbumArtist`, `AlbumName`, `AlbumImageRef`, and per row
-`Tracks[i].OriginalFileName`, `Tracks[i].TrackNumber`, `Tracks[i].FileName`, `Tracks[i].Title`, `Tracks[i].Artist`,
-`Tracks[i].Album`, `Tracks[i].ImageRef`.
-
----
-
-## 5. Notes for the save phase
-
-Agreed or anticipated points to carry into the save phase:
-
-- **Original files are never modified or overwritten.** Saving always produces edited *copies* (with any new
-  filenames), so the originals remain as a fallback if something goes wrong. Agreed 2026-11-18.
-- In the web version, the copies are returned as a **zip download**. Zip entry names must be UTF-8 so
-  Japanese/Korean filenames survive. (A desktop version could alternatively write the copies to a separate output
-  folder — see section 6.)
-- Write the band name to **both** Artist and Album Artist.
-- Write tags as Unicode so non-Latin text is stored correctly.
-- Apply each row's `ImageRef` (pending replacement, another track's art, or unchanged).
-- Rename files according to the filename textbox; detect renames via `OriginalFileName`.
-- Possible issue: older Japanese MP3s may have tags stored in Shift-JIS and appear garbled when loaded. Detection can be
-  added if this is seen with real files.
+Posted when saving (bound to `SaveRequest`): per row `Tracks[i].OriginalFileName`, `Tracks[i].TrackNumber`,
+`Tracks[i].FileName`, `Tracks[i].Title`, `Tracks[i].Artist`, `Tracks[i].Album`, `Tracks[i].ImageRef`. The panel's
+`AlbumArtist`, `AlbumName`, `AlbumImageRef` and `MatchFilenames` are posted too but not saved directly.
 
 ---
 
-## 6. Planned / deferred
+## 5. Planned / deferred
 
 - Discogs as a second lookup source (not planned unless needed).
-- **Saving in the desktop app:** originals must never be modified (see section 5). Besides a zip, the desktop app
-  could write the edited copies to an output folder. To be decided in the save phase.
 - An app icon for the exe and window (currently the default).
+- Full-width replacement of Windows-forbidden filename characters (e.g. `?` → `？`), if wanted.

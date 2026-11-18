@@ -43,6 +43,12 @@ dotnet publish BobTag\BobTag.csproj -p:PublishProfile=Desktop
 - **To test page behaviour (JavaScript, layout, clicks)** use `tools\cdp.ps1`: it drives a headless Edge, reports
   script errors, can do real mouse clicks and save a screenshot (view it with the Read tool). Node.js is not
   installed, so this is also the way to catch JS errors. Use it before telling the owner a UI change works.
+- **Loading uses Windows dialogs**, which can't be automated. For tests, run in Development
+  (`$env:ASPNETCORE_ENVIRONMENT='Development'` before `Start-Process`) and load a folder with
+  `POST /?handler=DevLoadFolder` (form field `folder`, antiforgery header from the load page); it returns `{ url }`.
+  Work on **copies** of test MP3s in the scratchpad, never on the owner's music.
+- To check what was saved, use `dotnet run tools\inspect-tags.cs inspect <folder|zip> <out.txt>` and read the
+  UTF-8 output file.
 - To test the published exe as friends would get it, copy `publish\BobTag.exe` **alone** to an empty folder and run it
   from there (e.g. with `--browser --urls ...` and check the CSS/JS URLs return non-empty content).
 
@@ -63,5 +69,7 @@ dotnet publish BobTag\BobTag.csproj -p:PublishProfile=Desktop
   (they clash with web types), so desktop files import them explicitly.
 - Single-file publishing relies on custom targets in `BobTag.csproj` that bundle wwwroot, appsettings and the
   static-asset endpoints manifest into the exe. If the exe serves empty CSS/JS, check those targets first.
+- Saving is in `Services/SaveService.cs` (checks, zip, overwrite with temp-file swap and two-phase renames) and
+  `Services/TagWriter.cs` (ID3v2.3 Unicode, ID3v1 removed, band name to Artist and Album Artist).
 - MusicBrainz allows **1 request per second**. `MusicBrainzClient` enforces this app-wide, so keep all MusicBrainz
   calls going through it, and avoid hammering the live API when testing.

@@ -10,6 +10,14 @@
     <div class="alert alert-warning" role="alert">@Model.ErrorMessage</div>
 }
 
+@if (!string.IsNullOrEmpty(Model.SaveMessage))
+{
+    <div class="alert @(Model.SaveHadFailures == true ? "alert-warning" : "alert-success") alert-dismissible" role="status">
+        @Model.SaveMessage
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+}
+
 @if (Model.BatchId is null)
 {
     <section class="load-panel">
@@ -19,26 +27,28 @@
             Files in subfolders are not included.
         </p>
 
-        <form method="post" asp-page-handler="Upload" enctype="multipart/form-data" id="upload-form">
-            <input type="file" name="files" id="files" class="visually-hidden" tabindex="-1"
-                   accept=".mp3,audio/mpeg" multiple />
-            <input type="file" id="folder" class="visually-hidden" tabindex="-1" webkitdirectory />
-
+        @* Loading uses Windows dialogs (via the server) so BobTag knows where the files are for saving. *@
+        <form method="post" id="load-form"
+              data-choose-files-url="@Url.Page("/Index", "ChooseFiles")"
+              data-choose-folder-url="@Url.Page("/Index", "ChooseFolder")">
             <div class="load-buttons">
                 <button type="button" class="btn btn-primary" id="choose-files">Choose files&hellip;</button>
                 <button type="button" class="btn btn-outline-primary" id="choose-folder">Choose folder&hellip;</button>
             </div>
-            <div class="form-text" id="upload-status" role="status"></div>
+            <div class="form-text" id="load-status" role="status"></div>
         </form>
     </section>
 }
 else
 {
     @*
-        Not submitted in phase 1. Field names are set up for model binding when saving arrives.
+        Posted (via script) when saving; field names bind to SaveRequest.
         ImageRef fields: "" = unchanged, "pending:{id}" = uploaded replacement, "track:{file}" = that track's embedded art.
     *@
     <form id="tag-form" method="post" onsubmit="return false;"
+          data-plan-save-url="@Url.Page("/Index", "PlanSave", new { batch = Model.BatchId })"
+          data-save-url="@Url.Page("/Index", "Save", new { batch = Model.BatchId })"
+          data-show-in-folder-url="@Url.Page("/Index", "ShowInFolder", new { batch = Model.BatchId })"
           data-upload-image-url="@Url.Page("/Index", "UploadImage", new { batch = Model.BatchId })"
           data-lookup-url="@Url.Page("/Index", "Lookup")"
           data-release-url="@Url.Page("/Index", "Release")"
@@ -79,6 +89,19 @@ else
                 <div class="lookup-status-row">
                     <button type="button" id="revert-lookup" class="btn btn-sm btn-outline-secondary" hidden>Revert lookup</button>
                     <span id="lookup-status" class="small" role="status"></span>
+                </div>
+
+                @* Sits at the bottom of the panel, just above the track listing. *@
+                <div class="save-actions">
+                    <div class="save-buttons">
+                        <button type="button" id="save-zip" class="btn btn-primary">Save to Zip</button>
+                        <button type="button" id="save-overwrite" class="btn btn-outline-danger">Overwrite Files</button>
+                    </div>
+                    <div class="form-text save-folder" title="@Model.Folder">Saves to @Model.Folder</div>
+                    <div class="save-status-row">
+                        <span id="save-status" class="small" role="status"></span>
+                        <button type="button" id="show-in-folder" class="btn btn-sm btn-outline-secondary" hidden>Show in folder</button>
+                    </div>
                 </div>
             </div>
         </section>
@@ -209,6 +232,23 @@ else
                 <div class="modal-footer">
                     <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">None of these</button>
                 </div>
+            </div>
+        </div>
+    </div>
+}
+
+@if (Model.BatchId is not null)
+{
+    @* Used for save confirmations and messages; filled in by script. *@
+    <div class="modal fade" id="save-dialog" tabindex="-1" aria-labelledby="save-dialog-title" aria-hidden="true">
+        <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+            <div class="modal-content">
+                <div class="modal-header">
+                    <h2 class="modal-title fs-5" id="save-dialog-title"></h2>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                </div>
+                <div class="modal-body" id="save-dialog-body"></div>
+                <div class="modal-footer" id="save-dialog-buttons"></div>
             </div>
         </div>
     </div>

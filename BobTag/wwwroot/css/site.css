@@ -27,6 +27,12 @@ html {
   width: auto;
 }
 
+/* Lists inside the save dialog (created by script). */
+.save-list {
+  margin-bottom: 0.75rem;
+  overflow-wrap: anywhere;
+}
+
 /* Release picker items are created by script, so they're styled here rather than in Index.cshtml.css. */
 .release-choice {
   display: flex;

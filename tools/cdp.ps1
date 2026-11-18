@@ -6,7 +6,9 @@
 # Example:
 #   tools\cdp.ps1 -Url "http://127.0.0.1:5199/?batch=<id>" -ClickSelectors '#match-filenames' `
 #       -Screenshot "$env:TEMP\page.png" -Script "document.querySelector('.track-filename').value"
-param([string]$Url, [string]$Script, [int]$Port = 9333, [string[]]$ClickSelectors = @(), [string]$Screenshot)
+#
+# -Script can be several expressions; they run in turn, 3 seconds apart (e.g. to check the page after a reload).
+param([string]$Url, [string[]]$Script, [int]$Port = 9333, [string[]]$ClickSelectors = @(), [string]$Screenshot)
 
 $ErrorActionPreference = 'Stop'
 $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
@@ -67,14 +69,21 @@ try {
         $shot = Send-Command 'Page.captureScreenshot' @{ format = 'png'; captureBeyondViewport = $true }
         [IO.File]::WriteAllBytes($Screenshot, [Convert]::FromBase64String($shot.result.data))
     }
-    $result = Send-Command 'Runtime.evaluate' @{ expression = $Script; returnByValue = $true; awaitPromise = $true }
+    $results = @()
+    for ($n = 0; $n -lt $Script.Count; $n++) {
+        if ($n -gt 0) { Start-Sleep -Seconds 3 }
+        $r = Send-Command 'Runtime.evaluate' @{ expression = $Script[$n]; returnByValue = $true; awaitPromise = $true }
+        $results += $(if ($r.error) { "EVAL ERROR: " + $r.error.message }
+                      elseif ($r.result.exceptionDetails) { "EVAL EXCEPTION: " + $r.result.exceptionDetails.exception.description }
+                      else { $r.result.result.value })
+    }
 
     "--- script errors / console errors:"
     $events | Where-Object { $_.method -eq 'Runtime.exceptionThrown' } | ForEach-Object { "EXCEPTION: " + $_.params.exceptionDetails.exception.description }
     $events | Where-Object { $_.method -eq 'Runtime.consoleAPICalled' -and $_.params.type -eq 'error' } | ForEach-Object { "CONSOLE ERROR: " + ($_.params.args | ForEach-Object { $_.value }) -join ' ' }
     $events | Where-Object { $_.method -eq 'Log.entryAdded' -and $_.params.entry.level -eq 'error' } | ForEach-Object { "LOG ERROR: " + $_.params.entry.text + " " + $_.params.entry.url }
     "--- result:"
-    if ($result.result.exceptionDetails) { "EVAL EXCEPTION: " + $result.result.exceptionDetails.exception.description } else { $result.result.result.value }
+    $results
 }
 finally {
     Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue

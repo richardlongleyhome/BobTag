@@ -11,65 +11,49 @@
 
     // ---- Load page ---------------------------------------------------------------------------
 
-    const uploadForm = document.getElementById('upload-form');
-    if (uploadForm) {
-        const filesInput = document.getElementById('files');
-        const folderInput = document.getElementById('folder');
+    // The buttons ask the server to show a Windows file/folder dialog, so BobTag knows where the files are.
+    const loadForm = document.getElementById('load-form');
+    if (loadForm) {
+        const loadToken = loadForm.querySelector('input[name="__RequestVerificationToken"]').value;
         const chooseFiles = document.getElementById('choose-files');
         const chooseFolder = document.getElementById('choose-folder');
-        const uploadStatus = document.getElementById('upload-status');
+        const loadStatus = document.getElementById('load-status');
 
-        const isMp3 = file => /\.mp3$/i.test(file.name);
-
-        function upload(files) {
-            if (files.length === 0) return;
-            chooseFiles.disabled = true;
-            chooseFolder.disabled = true;
-            uploadStatus.className = 'form-text';
-            uploadStatus.textContent = `Uploading ${files.length} file${files.length === 1 ? '' : 's'}… this may take a moment for large files.`;
-
-            // Put the chosen files into the form's named input and submit it normally.
-            const transfer = new DataTransfer();
-            files.forEach(f => transfer.items.add(f));
-            filesInput.files = transfer.files;
-            uploadForm.submit();
+        function setLoadStatus(text, isError) {
+            loadStatus.textContent = text;
+            loadStatus.className = 'form-text' + (isError ? ' text-danger' : '');
         }
 
-        // Coming back with the browser's Back button can restore the page mid-upload; reset it.
+        async function choose(url) {
+            chooseFiles.disabled = true;
+            chooseFolder.disabled = true;
+            setLoadStatus('Waiting for you to choose…');
+            try {
+                const response = await fetch(url, { method: 'POST', headers: { 'RequestVerificationToken': loadToken } });
+                if (!response.ok) throw new Error('Something went wrong opening the files. Please try again.');
+                const result = await response.json();
+                if (result.url) {
+                    setLoadStatus('Loading…');
+                    window.location.href = result.url;
+                    return;
+                }
+                setLoadStatus(result.error || '', Boolean(result.error));
+            } catch (e) {
+                setLoadStatus(e.message, true);
+            }
+            chooseFiles.disabled = false;
+            chooseFolder.disabled = false;
+        }
+
+        // Coming back with the browser's Back button can restore the page mid-load; reset it.
         window.addEventListener('pageshow', () => {
             chooseFiles.disabled = false;
             chooseFolder.disabled = false;
-            uploadStatus.textContent = '';
+            setLoadStatus('');
         });
 
-        chooseFiles.addEventListener('click', () => filesInput.click());
-        chooseFolder.addEventListener('click', () => folderInput.click());
-
-        filesInput.addEventListener('change', () => {
-            const files = Array.from(filesInput.files).filter(isMp3);
-            if (files.length === 0 && filesInput.files.length > 0) {
-                uploadStatus.className = 'form-text text-danger';
-                uploadStatus.textContent = 'None of the chosen files are MP3s.';
-                return;
-            }
-            upload(files);
-        });
-
-        folderInput.addEventListener('change', () => {
-            // webkitRelativePath is "Folder/file.mp3" for files directly in the folder, and longer for subfolders.
-            const all = Array.from(folderInput.files);
-            const files = all.filter(f => isMp3(f) && f.webkitRelativePath.split('/').length === 2);
-            folderInput.value = '';
-            if (files.length === 0) {
-                const inSubfolders = all.some(isMp3);
-                uploadStatus.className = 'form-text text-danger';
-                uploadStatus.textContent = inSubfolders
-                    ? 'That folder has no MP3s directly in it (only in its subfolders). Choose the subfolder instead.'
-                    : 'That folder has no MP3 files in it.';
-                return;
-            }
-            upload(files);
-        });
+        chooseFiles.addEventListener('click', () => choose(loadForm.dataset.chooseFilesUrl));
+        chooseFolder.addEventListener('click', () => choose(loadForm.dataset.chooseFolderUrl));
     }
 
     const tagForm = document.getElementById('tag-form');
@@ -657,5 +641,182 @@
         snapshot = null;
         revertButton.hidden = true;
         setLookupStatus('Reverted to how it was before the lookup.');
+    });
+
+    // ---- Saving ------------------------------------------------------------------------------
+
+    const saveZip = document.getElementById('save-zip');
+    const saveOverwrite = document.getElementById('save-overwrite');
+    const saveStatus = document.getElementById('save-status');
+    const showInFolder = document.getElementById('show-in-folder');
+    const saveDialogEl = document.getElementById('save-dialog');
+    const saveDialog = bootstrap.Modal.getOrCreateInstance(saveDialogEl);
+
+    const CANCEL = { label: 'Cancel', value: null, style: 'btn-secondary' };
+    const OK = { label: 'OK', value: null, style: 'btn-primary' };
+
+    function setSaveStatus(text, kind) {
+        saveStatus.textContent = text;
+        saveStatus.className = 'small ' + ({ error: 'text-danger', success: 'text-success', warning: 'text-warning-emphasis' }[kind] || 'text-muted');
+    }
+
+    function setSaveBusy(busy) {
+        saveZip.disabled = busy;
+        saveOverwrite.disabled = busy;
+    }
+
+    function para(text, className) {
+        const p = document.createElement('p');
+        p.textContent = text;
+        if (className) p.className = className;
+        return p;
+    }
+
+    function bulletList(items) {
+        const ul = document.createElement('ul');
+        ul.className = 'save-list';
+        items.forEach(text => ul.append(Object.assign(document.createElement('li'), { textContent: text })));
+        return ul;
+    }
+
+    /**
+     * Shows the save dialog; resolves with the clicked button's value, or null if it was closed.
+     * A button click answers straight away (not after the closing animation, which Bootstrap skips if the dialog
+     * is still opening), then waits for the dialog to finish closing so another can be shown afterwards.
+     */
+    function ask(title, bodyNodes, buttons) {
+        return new Promise(resolve => {
+            let answered = false;
+            let opened = false;
+            const hidden = new Promise(done => saveDialogEl.addEventListener('hidden.bs.modal', done, { once: true }));
+            // If a button was clicked while the dialog was still opening, close it as soon as it has opened.
+            saveDialogEl.addEventListener('shown.bs.modal', () => { opened = true; if (answered) saveDialog.hide(); }, { once: true });
+            const answer = value => {
+                if (answered) return;
+                answered = true;
+                if (opened) saveDialog.hide();
+                Promise.race([hidden, new Promise(r => setTimeout(r, 600))]).then(() => resolve(value));
+            };
+
+            document.getElementById('save-dialog-title').textContent = title;
+            document.getElementById('save-dialog-body').replaceChildren(...bodyNodes);
+            document.getElementById('save-dialog-buttons').replaceChildren(...buttons.map(b => {
+                const button = Object.assign(document.createElement('button'), { type: 'button', className: 'btn ' + b.style, textContent: b.label });
+                button.addEventListener('click', () => answer(b.value));
+                return button;
+            }));
+            hidden.then(() => answer(null));
+            saveDialog.show();
+        });
+    }
+
+    async function postForm(baseUrl, params) {
+        const url = new URL(baseUrl, window.location.origin);
+        Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v));
+        const response = await fetch(url, { method: 'POST', body: new FormData(tagForm), headers: { 'RequestVerificationToken': token } });
+        if (!response.ok) throw new Error((await response.text()) || 'Something went wrong. Please try again.');
+        return response.json();
+    }
+
+    /** Album panel edits that haven't been copied to the tracks with "Apply to all tracks". */
+    function unappliedPanelWarnings() {
+        const warnings = [];
+        const artist = albumArtistInput.value.trim();
+        const album = albumNameInput.value.trim();
+        const albumRef = document.getElementById('album-image-ref');
+        if (albumArtistInput.value !== initialValues.get(albumArtistInput)
+            && trackRows.some(r => r.querySelector('.track-artist').value.trim() !== artist)) {
+            warnings.push(`The band name "${artist}" in the album panel hasn't been applied to all tracks.`);
+        }
+        if (albumNameInput.value !== initialValues.get(albumNameInput)
+            && trackRows.some(r => r.querySelector('.track-album').value.trim() !== album)) {
+            warnings.push(`The album name "${album}" in the album panel hasn't been applied to all tracks.`);
+        }
+        if (albumRef.value !== initialValues.get(albumRef)
+            && trackRows.some(r => r.querySelector('.track-image-ref').value !== albumRef.value)) {
+            warnings.push("The new album image hasn't been applied to all tracks.");
+        }
+        return warnings;
+    }
+
+    async function startSave(mode) {
+        setSaveBusy(true);
+        showInFolder.hidden = true;
+        setSaveStatus('Checking…');
+        try {
+            const plan = await postForm(tagForm.dataset.planSaveUrl, { mode });
+            setSaveStatus('');
+
+            if (plan.errors.length > 0) {
+                await ask("Can't save yet", [para('Nothing has been saved. Please fix these first:'), bulletList(plan.errors)], [OK]);
+                return;
+            }
+
+            const warnings = unappliedPanelWarnings();
+            const warningNodes = warnings.length === 0 ? [] : [
+                para('Before you save:', 'fw-semibold mb-1'),
+                bulletList(warnings),
+                para('Choose Cancel and use "Apply to all tracks" if you want these on every track.', 'small text-muted'),
+            ];
+
+            let zipChoice = 'New';
+            if (mode === 'Zip') {
+                if (plan.zipExists) {
+                    zipChoice = await ask(`${plan.zipName} already exists`,
+                        [para(`There is already a ${plan.zipName} in ${plan.folder}.`), ...warningNodes],
+                        [CANCEL,
+                         { label: `Save as ${plan.numberedZipName}`, value: 'Numbered', style: 'btn-outline-primary' },
+                         { label: 'Replace it', value: 'Replace', style: 'btn-primary' }]);
+                    if (!zipChoice) return;
+                } else if (warnings.length > 0) {
+                    if (!await ask('Save to Zip?', warningNodes, [CANCEL, { label: 'Save anyway', value: true, style: 'btn-primary' }])) return;
+                }
+            } else {
+                if (plan.items.length === 0) {
+                    await ask('Nothing to save', [para("None of the files have changed, so there's nothing to overwrite."), ...warningNodes], [OK]);
+                    return;
+                }
+                const count = plan.items.length;
+                const lines = plan.items.map(i => i.renamed
+                    ? `${i.originalName} → ${i.newName}` + (i.tagsChanged ? ' (tags updated and renamed)' : ' (renamed)')
+                    : `${i.originalName} (tags updated)`);
+                const body = [
+                    para(`This will change ${count} original file${count === 1 ? '' : 's'} in ${plan.folder}. It can't be undone.`, 'fw-semibold'),
+                    bulletList(lines),
+                ];
+                if (plan.items.some(i => i.renamed)) {
+                    body.push(para('Renamed files are updated and given their new name; the old filenames will no longer exist.', 'small'));
+                }
+                body.push(para('To keep the original files unchanged, choose Cancel and use Save to Zip instead.', 'small text-muted'), ...warningNodes);
+                if (!await ask('Overwrite your original files?', body, [CANCEL, { label: 'Overwrite Files', value: true, style: 'btn-danger' }])) return;
+            }
+
+            setSaveStatus(mode === 'Zip' ? 'Saving the zip…' : 'Saving the files…');
+            const result = await postForm(tagForm.dataset.saveUrl, { mode, zipChoice });
+
+            if (result.reload) {
+                // The files on disk changed (and maybe their names): reload; the outcome is shown at the top.
+                window.location.reload();
+                return;
+            }
+            if (result.success) {
+                setSaveStatus(result.message, 'success');
+                showInFolder.hidden = mode !== 'Zip';
+            } else {
+                setSaveStatus(result.message, 'error');
+                if (result.failures.length > 0) await ask('Not saved', [para(result.message), bulletList(result.failures)], [OK]);
+            }
+        } catch (e) {
+            setSaveStatus(e.message, 'error');
+        } finally {
+            setSaveBusy(false);
+        }
+    }
+
+    saveZip.addEventListener('click', () => startSave('Zip'));
+    saveOverwrite.addEventListener('click', () => startSave('Overwrite'));
+
+    showInFolder.addEventListener('click', () => {
+        fetch(tagForm.dataset.showInFolderUrl, { method: 'POST', headers: { 'RequestVerificationToken': token } });
     });
 })();

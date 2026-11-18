@@ -78,12 +78,41 @@
 
 /* ---- Online lookup ---- */
 
-/* Third column of the album panel, separated by a vertical rule. */
+/* Third column of the album panel, separated by a vertical rule. Full panel height, so the save buttons can sit
+   at the bottom, just above the track listing. */
 .lookup {
     flex: 1 1 18rem;
     max-width: 30rem;
     padding-left: 1.5rem;
     border-left: 1px solid #dee2e6;
+    align-self: stretch;
+    display: flex;
+    flex-direction: column;
+}
+
+.save-actions {
+    margin-top: auto;
+    padding-top: 1rem;
+}
+
+.save-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.save-folder {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.save-status-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 1.5rem;
 }
 
 /* When the panel is too narrow for three columns, the lookup wraps underneath with a horizontal rule. */
