@@ -211,8 +211,11 @@ edited copies or by overwriting the original files. It runs as a Windows desktop
   - Only files that actually change are rewritten; if nothing changed, it says so.
   - **Safe writing:** each file is edited as a temporary copy in the same folder and then swapped in
     (`File.Replace`), so a crash or a locked file can't leave a half-written MP3. Renames go via temporary names, so
-    swapping two filenames or changing only letter case works. A file that fails (e.g. open in a player) is reported;
-    the others are still saved.
+    swapping two filenames or changing only letter case works.
+  - **Locked files:** if Windows reports a file as in use (often antivirus or Windows Search briefly scanning a file
+    BobTag has just read; this happened with a large "secret track" file), the replace/rename is retried for about
+    3 seconds before giving up. A file that still fails is reported as **left unchanged**, with the likely cause and
+    "Click Overwrite Files again to retry"; the other files are still saved.
   - Afterwards the page reloads from disk (new names and tags) and shows the result at the top.
 
 ---

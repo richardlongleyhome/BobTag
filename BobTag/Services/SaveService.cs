@@ -124,13 +124,13 @@ public class SaveService(BatchStore store, ILogger<SaveService> logger)
             {
                 File.Copy(track.OriginalPath, temp);
                 TagWriter.Apply(temp, track.Tags);
-                File.Replace(temp, track.OriginalPath, destinationBackupFileName: null);
+                RetryWhileLocked(() => File.Replace(temp, track.OriginalPath, destinationBackupFileName: null));
                 updated++;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TagLib.CorruptFileException or TagLib.UnsupportedFormatException)
             {
                 TryDeleteFile(temp);
-                failures.Add($"{track.OriginalName}: {ex.Message}");
+                failures.Add(LeftUnchanged(track.OriginalName, ex));
                 failed.Add(track);
             }
         }
@@ -142,12 +142,12 @@ public class SaveService(BatchStore store, ILogger<SaveService> logger)
             var temp = Path.Combine(folder, $".bobtag-{Guid.NewGuid():N}.mp3");
             try
             {
-                File.Move(track.OriginalPath, temp);
+                RetryWhileLocked(() => File.Move(track.OriginalPath, temp));
                 renames.Add((track, temp));
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                failures.Add($"{track.OriginalName}: could not rename ({ex.Message})");
+                failures.Add(NotRenamed(track.OriginalName, track.NewName, track.TagsChanged, ex));
             }
         }
 
@@ -158,7 +158,7 @@ public class SaveService(BatchStore store, ILogger<SaveService> logger)
             var finalPath = Path.Combine(folder, track.NewName);
             try
             {
-                File.Move(temp, finalPath);
+                RetryWhileLocked(() => File.Move(temp, finalPath));
                 renamed++;
                 var entry = manifest.Files.First(f => f.Path == track.OriginalPath);
                 entry.Name = track.NewName;
@@ -167,8 +167,8 @@ public class SaveService(BatchStore store, ILogger<SaveService> logger)
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
                 // Put it back under its old name.
-                try { File.Move(temp, track.OriginalPath); } catch (Exception) { /* reported below */ }
-                failures.Add($"{track.OriginalName}: could not rename to {track.NewName} ({ex.Message})");
+                try { RetryWhileLocked(() => File.Move(temp, track.OriginalPath)); } catch (Exception) { /* reported below */ }
+                failures.Add(NotRenamed(track.OriginalName, track.NewName, track.TagsChanged, ex));
             }
         }
         store.SaveManifest(batch, manifest);
@@ -300,6 +300,56 @@ public class SaveService(BatchStore store, ILogger<SaveService> logger)
         }
 
         return null;
+    }
+
+    // ---- Locked files ----------------------------------------------------------------------------------
+
+    // Waits between attempts when a file is briefly locked (typically antivirus or Windows Search scanning a file
+    // that was just read). About 3 seconds in total before giving up.
+    private static readonly int[] LockRetryDelaysMs = [200, 400, 600, 800, 1000];
+
+    /// <summary>Runs a file operation, retrying for a few seconds if the file is locked by another program.</summary>
+    private static void RetryWhileLocked(Action operation)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try
+            {
+                operation();
+                return;
+            }
+            catch (IOException ex) when (attempt < LockRetryDelaysMs.Length && IsLocked(ex))
+            {
+                Thread.Sleep(LockRetryDelaysMs[attempt]);
+            }
+        }
+    }
+
+    /// <summary>True for "in use by another process" style errors, which may clear on their own.</summary>
+    private static bool IsLocked(IOException ex) =>
+        (ex.HResult & 0xFFFF) is 32 /* sharing violation */ or 33 /* lock violation */ or 1175 /* unable to remove replaced file */
+                                 or 1176 /* unable to move replacement */ or 1177 /* unable to move replacement (2) */;
+
+    private static string LeftUnchanged(string name, Exception ex) => ex switch
+    {
+        IOException io when IsLocked(io) =>
+            $"{name} was left unchanged: another program had it open (for example a music player, Explorer's preview, " +
+            "or antivirus checking it). Click Overwrite Files again to retry.",
+        UnauthorizedAccessException =>
+            $"{name} was left unchanged: Windows denied access to it (it may be read-only).",
+        _ => $"{name} was left unchanged: {ex.Message}",
+    };
+
+    private static string NotRenamed(string name, string newName, bool tagsUpdated, Exception ex)
+    {
+        var start = tagsUpdated ? $"{name} was updated but not renamed to \"{newName}\"" : $"{name} was not renamed to \"{newName}\"";
+        return ex switch
+        {
+            IOException io when IsLocked(io) =>
+                $"{start}: another program had it open. Click Overwrite Files again to retry.",
+            UnauthorizedAccessException => $"{start}: Windows denied access to it.",
+            _ => $"{start}: {ex.Message}",
+        };
     }
 
     private static void TryDeleteFile(string path)
