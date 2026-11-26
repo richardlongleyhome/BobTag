@@ -23,12 +23,12 @@ public class TrackEdit
 
 public enum SaveMode
 {
-    Zip,
+    Folder,
     Overwrite,
 }
 
-/// <summary>What to do when BobTag.zip already exists.</summary>
-public enum ZipChoice
+/// <summary>What to do when the BobTag save folder already exists.</summary>
+public enum FolderChoice
 {
     New,
     Replace,

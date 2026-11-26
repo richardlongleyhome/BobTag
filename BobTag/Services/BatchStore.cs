@@ -11,7 +11,7 @@ public class BatchManifest
 
     public List<BatchFile> Files { get; set; } = [];
 
-    /// <summary>The most recent zip saved for this album, for "Show in folder".</summary>
+    /// <summary>The folder this album was most recently saved to, for "Show in folder".</summary>
     public string? LastSavedPath { get; set; }
 }
 

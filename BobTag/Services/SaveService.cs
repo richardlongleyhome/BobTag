@@ -1,5 +1,3 @@
-using System.IO.Compression;
-using System.Text;
 using BobTag.Models;
 
 namespace BobTag.Services;
@@ -11,20 +9,20 @@ public record SavePlan(
     string Folder,
     IReadOnlyList<SavePlanItem> Items,
     IReadOnlyList<string> Errors,
-    string ZipName,
-    bool ZipExists,
-    string NumberedZipName);
+    string SaveFolderName,
+    bool SaveFolderExists,
+    string NumberedFolderName);
 
 /// <param name="Reload">True when files on disk were changed, so the page should reload from disk.</param>
 public record SaveResult(bool Success, string Message, IReadOnlyList<string> Failures, bool Reload = false);
 
 /// <summary>
-/// Saves edited tags, either as a zip of edited copies next to the originals, or by overwriting (and renaming)
-/// the original files.
+/// Saves edited tags, either as edited copies in a "BobTag" subfolder of the album's folder, or by overwriting
+/// (and renaming) the original files.
 /// </summary>
 public class SaveService(BatchStore store, ILogger<SaveService> logger)
 {
-    public const string ZipBaseName = "BobTag";
+    public const string SaveFolderBaseName = "BobTag";
 
     private record PreparedTrack(string OriginalPath, string OriginalName, string NewName, DesiredTags Tags, bool TagsChanged)
     {
@@ -36,60 +34,71 @@ public class SaveService(BatchStore store, ILogger<SaveService> logger)
         var (folder, tracks, errors) = Prepare(batch, request, mode);
 
         var items = tracks
-            .Where(t => mode == SaveMode.Zip || t.Renamed || t.TagsChanged)
+            .Where(t => mode == SaveMode.Folder || t.Renamed || t.TagsChanged)
             .Select(t => new SavePlanItem(t.OriginalName, t.NewName, t.Renamed, t.TagsChanged))
             .ToList();
 
-        var zipPath = Path.Combine(folder, ZipBaseName + ".zip");
-        return new SavePlan(folder, items, errors, Path.GetFileName(zipPath), File.Exists(zipPath),
-            Path.GetFileName(NextNumberedZipPath(folder)));
+        var saveFolder = Path.Combine(folder, SaveFolderBaseName);
+        return new SavePlan(folder, items, errors, SaveFolderBaseName, Exists(saveFolder),
+            Path.GetFileName(NextNumberedFolderPath(folder)));
     }
 
-    public SaveResult Save(Guid batch, SaveRequest request, SaveMode mode, ZipChoice zipChoice)
+    public SaveResult Save(Guid batch, SaveRequest request, SaveMode mode, FolderChoice folderChoice)
     {
         var (folder, tracks, errors) = Prepare(batch, request, mode);
         if (errors.Count > 0)
             return new SaveResult(false, "Nothing was saved.", errors);
 
-        return mode == SaveMode.Zip
-            ? SaveZip(batch, folder, tracks, zipChoice)
+        return mode == SaveMode.Folder
+            ? SaveToFolder(batch, folder, tracks, folderChoice)
             : Overwrite(batch, folder, tracks);
     }
 
-    // ---- Zip -------------------------------------------------------------------------------------------
+    // ---- Save to folder --------------------------------------------------------------------------------
 
-    private SaveResult SaveZip(Guid batch, string folder, List<PreparedTrack> tracks, ZipChoice zipChoice)
+    private SaveResult SaveToFolder(Guid batch, string folder, List<PreparedTrack> tracks, FolderChoice folderChoice)
     {
-        var target = Path.Combine(folder, ZipBaseName + ".zip");
-        if (zipChoice == ZipChoice.Numbered || (zipChoice == ZipChoice.New && File.Exists(target)))
-            target = NextNumberedZipPath(folder);
+        var target = Path.Combine(folder, SaveFolderBaseName);
+        if (folderChoice == FolderChoice.Numbered || (folderChoice == FolderChoice.New && Exists(target)))
+            target = NextNumberedFolderPath(folder);
 
         var work = store.CreateWorkFolder(batch);
         try
         {
-            // Edited copies with their new names, then zipped (UTF-8 entry names keep Japanese/Korean intact).
-            var filesDir = Directory.CreateDirectory(Path.Combine(work, "files")).FullName;
+            // Make all the edited copies first, so a failure part-way leaves the save folder untouched.
+            var copies = new List<(string Copy, string Name)>();
             foreach (var track in tracks)
             {
-                var copy = Path.Combine(filesDir, track.NewName);
+                var copy = Path.Combine(work, track.NewName);
                 File.Copy(track.OriginalPath, copy);
                 TagWriter.Apply(copy, track.Tags);
+                copies.Add((copy, track.NewName));
             }
 
-            var zip = Path.Combine(work, "out.zip");
-            ZipFile.CreateFromDirectory(filesDir, zip, CompressionLevel.NoCompression, includeBaseDirectory: false, Encoding.UTF8);
-            File.Move(zip, target, overwrite: zipChoice == ZipChoice.Replace);
+            // Replacing: remove the MP3s from the previous save (anything else in the folder is left alone).
+            Directory.CreateDirectory(target);
+            if (folderChoice == FolderChoice.Replace)
+            {
+                foreach (var old in Directory.EnumerateFiles(target, "*.mp3"))
+                    RetryWhileLocked(() => File.Delete(old));
+            }
+
+            foreach (var (copy, name) in copies)
+                File.Move(copy, Path.Combine(target, name), overwrite: true);
 
             var manifest = store.GetManifest(batch)!;
             manifest.LastSavedPath = target;
             store.SaveManifest(batch, manifest);
 
-            return new SaveResult(true, $"Saved {tracks.Count} track{(tracks.Count == 1 ? "" : "s")} to {Path.GetFileName(target)} in {folder}.", []);
+            return new SaveResult(true, $"Saved {tracks.Count} track{(tracks.Count == 1 ? "" : "s")} to the {Path.GetFileName(target)} folder in {folder}.", []);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or TagLib.CorruptFileException or TagLib.UnsupportedFormatException)
         {
-            logger.LogWarning(ex, "Zip save failed");
-            return new SaveResult(false, "The zip could not be saved.", [ex.Message]);
+            logger.LogWarning(ex, "Save to folder failed");
+            var reason = ex is IOException io && IsLocked(io)
+                ? "Another program had one of the files open (for example a music player or Explorer's preview). Please try again."
+                : ex.Message;
+            return new SaveResult(false, $"The tracks could not be saved to the {Path.GetFileName(target)} folder.", [reason]);
         }
         finally
         {
@@ -97,12 +106,14 @@ public class SaveService(BatchStore store, ILogger<SaveService> logger)
         }
     }
 
-    private static string NextNumberedZipPath(string folder)
+    private static bool Exists(string path) => Directory.Exists(path) || File.Exists(path);
+
+    private static string NextNumberedFolderPath(string folder)
     {
         for (var n = 2; ; n++)
         {
-            var path = Path.Combine(folder, $"{ZipBaseName}({n}).zip");
-            if (!File.Exists(path))
+            var path = Path.Combine(folder, $"{SaveFolderBaseName}({n})");
+            if (!Exists(path))
                 return path;
         }
     }

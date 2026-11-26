@@ -124,9 +124,9 @@ public class IndexModel(BatchStore store) : PageModel
     public IActionResult OnPostPlanSave(Guid batch, SaveMode mode, SaveRequest request, [FromServices] SaveService saver) =>
         new JsonResult(saver.Plan(batch, request, mode));
 
-    public IActionResult OnPostSave(Guid batch, SaveMode mode, ZipChoice zipChoice, SaveRequest request, [FromServices] SaveService saver)
+    public IActionResult OnPostSave(Guid batch, SaveMode mode, FolderChoice folderChoice, SaveRequest request, [FromServices] SaveService saver)
     {
-        var result = saver.Save(batch, request, mode, zipChoice);
+        var result = saver.Save(batch, request, mode, folderChoice);
 
         // Overwriting changes the files (and maybe their names), so the page reloads from disk afterwards;
         // the outcome is shown after the reload.
@@ -141,14 +141,14 @@ public class IndexModel(BatchStore store) : PageModel
         return new JsonResult(result);
     }
 
-    /// <summary>Opens Explorer with the last saved zip selected.</summary>
+    /// <summary>Opens Explorer showing the folder the tracks were last saved to.</summary>
     public IActionResult OnPostShowInFolder(Guid batch)
     {
         var path = store.GetManifest(batch)?.LastSavedPath;
-        if (path is null || !System.IO.File.Exists(path))
+        if (path is null || !Directory.Exists(path))
             return NotFound();
 
-        System.Diagnostics.Process.Start("explorer.exe", $"/select,\"{path}\"");
+        System.Diagnostics.Process.Start("explorer.exe", $"\"{path}\"");
         return new OkResult();
     }
 

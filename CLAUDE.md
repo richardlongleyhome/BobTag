@@ -69,7 +69,7 @@ dotnet publish BobTag\BobTag.csproj -p:PublishProfile=Desktop
   (they clash with web types), so desktop files import them explicitly.
 - Single-file publishing relies on custom targets in `BobTag.csproj` that bundle wwwroot, appsettings and the
   static-asset endpoints manifest into the exe. If the exe serves empty CSS/JS, check those targets first.
-- Saving is in `Services/SaveService.cs` (checks, zip, overwrite with temp-file swap and two-phase renames) and
+- Saving is in `Services/SaveService.cs` (checks, save to BobTag subfolder, overwrite with temp-file swap and two-phase renames) and
   `Services/TagWriter.cs` (ID3v2.3 Unicode, ID3v1 removed, band name to Artist and Album Artist).
 - MusicBrainz allows **1 request per second**. `MusicBrainzClient` enforces this app-wide, so keep all MusicBrainz
   calls going through it, and avoid hammering the live API when testing.

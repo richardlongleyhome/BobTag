@@ -645,7 +645,7 @@
 
     // ---- Saving ------------------------------------------------------------------------------
 
-    const saveZip = document.getElementById('save-zip');
+    const saveFolder = document.getElementById('save-folder');
     const saveOverwrite = document.getElementById('save-overwrite');
     const saveStatus = document.getElementById('save-status');
     const showInFolder = document.getElementById('show-in-folder');
@@ -661,7 +661,7 @@
     }
 
     function setSaveBusy(busy) {
-        saveZip.disabled = busy;
+        saveFolder.disabled = busy;
         saveOverwrite.disabled = busy;
     }
 
@@ -759,17 +759,19 @@
                 para('Choose Cancel and use "Apply to all tracks" if you want these on every track.', 'small text-muted'),
             ];
 
-            let zipChoice = 'New';
-            if (mode === 'Zip') {
-                if (plan.zipExists) {
-                    zipChoice = await ask(`${plan.zipName} already exists`,
-                        [para(`There is already a ${plan.zipName} in ${plan.folder}.`), ...warningNodes],
+            let folderChoice = 'New';
+            if (mode === 'Folder') {
+                if (plan.saveFolderExists) {
+                    folderChoice = await ask(`The ${plan.saveFolderName} folder already exists`,
+                        [para(`There is already a ${plan.saveFolderName} folder in ${plan.folder}.`),
+                         para(`Replacing it removes the MP3s already in it (from an earlier save) and saves these tracks there instead.`, 'small'),
+                         ...warningNodes],
                         [CANCEL,
-                         { label: `Save as ${plan.numberedZipName}`, value: 'Numbered', style: 'btn-outline-primary' },
+                         { label: `Save to ${plan.numberedFolderName}`, value: 'Numbered', style: 'btn-outline-primary' },
                          { label: 'Replace it', value: 'Replace', style: 'btn-primary' }]);
-                    if (!zipChoice) return;
+                    if (!folderChoice) return;
                 } else if (warnings.length > 0) {
-                    if (!await ask('Save to Zip?', warningNodes, [CANCEL, { label: 'Save anyway', value: true, style: 'btn-primary' }])) return;
+                    if (!await ask('Save to Folder?', warningNodes, [CANCEL, { label: 'Save anyway', value: true, style: 'btn-primary' }])) return;
                 }
             } else {
                 if (plan.items.length === 0) {
@@ -787,12 +789,12 @@
                 if (plan.items.some(i => i.renamed)) {
                     body.push(para('Renamed files are updated and given their new name; the old filenames will no longer exist.', 'small'));
                 }
-                body.push(para('To keep the original files unchanged, choose Cancel and use Save to Zip instead.', 'small text-muted'), ...warningNodes);
+                body.push(para('To keep the original files unchanged, choose Cancel and use Save to Folder instead.', 'small text-muted'), ...warningNodes);
                 if (!await ask('Overwrite your original files?', body, [CANCEL, { label: 'Overwrite Files', value: true, style: 'btn-danger' }])) return;
             }
 
-            setSaveStatus(mode === 'Zip' ? 'Saving the zip…' : 'Saving the files…');
-            const result = await postForm(tagForm.dataset.saveUrl, { mode, zipChoice });
+            setSaveStatus(mode === 'Folder' ? 'Saving to the folder…' : 'Saving the files…');
+            const result = await postForm(tagForm.dataset.saveUrl, { mode, folderChoice });
 
             if (result.reload) {
                 // The files on disk changed (and maybe their names): reload; the outcome is shown at the top.
@@ -801,7 +803,7 @@
             }
             if (result.success) {
                 setSaveStatus(result.message, 'success');
-                showInFolder.hidden = mode !== 'Zip';
+                showInFolder.hidden = mode !== 'Folder';
             } else {
                 setSaveStatus(result.message, 'error');
                 if (result.failures.length > 0) await ask('Not saved', [para(result.message), bulletList(result.failures)], [OK]);
@@ -813,7 +815,7 @@
         }
     }
 
-    saveZip.addEventListener('click', () => startSave('Zip'));
+    saveFolder.addEventListener('click', () => startSave('Folder'));
     saveOverwrite.addEventListener('click', () => startSave('Overwrite'));
 
     showInFolder.addEventListener('click', () => {

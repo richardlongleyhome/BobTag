@@ -11,8 +11,8 @@ This is the **source of truth** for what BobTag does and why.
 
 ## 1. Overview
 
-BobTag takes a batch of MP3 files (typically one album), lets the metadata be edited, and saves it, either as a zip of
-edited copies or by overwriting the original files. It runs as a Windows desktop app and is built in phases.
+BobTag takes a batch of MP3 files (typically one album), lets the metadata be edited, and saves it, either as edited
+copies in a `BobTag` subfolder or by overwriting the original files. It runs as a Windows desktop app and is built in phases.
 
 ### Technology
 
@@ -49,7 +49,7 @@ edited copies or by overwriting the original files. It runs as a Windows desktop
 | # | Requirement (agreed in conversation) | Status |
 |---|---|---|
 | 2.1 | Two save options as buttons under the CD lookup controls, aligned at the bottom of the album panel so they sit just above the track listing. | Done |
-| 2.2 | **Save to Zip:** save the edited tracks to a zip in the same folder as the files. | Done |
+| 2.2 | **Save to Folder:** save edited copies of the tracks to a `BobTag` subfolder of the album's folder. *(Originally Save to Zip; the owner decided a zip wasn't needed.)* | Done |
 | 2.3 | **Overwrite Files:** write the edits into the original files. If a filename has changed, the original file is updated *and renamed* (no duplicate is left behind), and the confirmation explains this. | Done |
 
 ### Cross-cutting (agreed in conversation, not in `BobTag.txt`)
@@ -154,8 +154,8 @@ edited copies or by overwriting the original files. It runs as a Windows desktop
 
 ### 3.5 Text and languages
 
-- Japanese, Korean and other non-Latin text must work throughout: display, lookup, filenames, zip entry names and
-  saved tags. (Verified: Windows Explorer shows saved Japanese titles correctly.)
+- Japanese, Korean and other non-Latin text must work throughout: display, lookup, filenames (including saved
+  copies) and saved tags. (Verified: Windows Explorer shows saved Japanese titles correctly.)
 - Possible issue: older Japanese MP3s may have tags stored in Shift-JIS and appear garbled when loaded. Detection can be
   added if this is seen with real files.
 
@@ -187,10 +187,11 @@ edited copies or by overwriting the original files. It runs as a Windows desktop
 
 ### 3.7 Saving
 
-- **Two buttons**, at the bottom of the lookup column (just above the track listing): **Save to Zip** (primary) and
-  **Overwrite Files** (red outline). The target folder is shown underneath.
+- **Two buttons**, at the bottom of the lookup column (just above the track listing): **Save to Folder** (primary) and
+  **Overwrite Files** (red outline). The album folder is shown underneath.
 - *Supersedes the earlier note "original files are never modified": the owner chose to offer overwriting as an
-  explicit option, with a confirmation. Save to Zip remains the way to keep originals untouched.*
+  explicit option, with a confirmation. Save to Folder remains the way to keep originals untouched.*
+- *Save to Folder replaced Save to Zip (2026-11-26): the owner felt there was no need for a zip.*
 - **Checks first (nothing is changed if any fail):** empty or invalid filenames (Windows-forbidden characters),
   non-numeric track numbers, two tracks with the same new name, a rename onto a different file already in the folder
   (overwrite only), and files that have disappeared since loading. Problems are listed in a dialog.
@@ -200,16 +201,19 @@ edited copies or by overwriting the original files. It runs as a Windows desktop
   and the picture if changed (as the single front cover; other embedded pictures are replaced). Tags are **ID3v2.3 in
   Unicode** (UTF-16), for the best compatibility with Windows and players. The old **ID3v1 tag is removed** (it can't
   hold non-Latin text, which is how `????` titles happen). Filenames typed without an extension get `.mp3` added.
-- **Save to Zip:**
-  - Edited copies of **all** tracks, with their new filenames, in `BobTag.zip` in the album's folder. The originals are
-    not touched. Entry names are UTF-8 (Japanese/Korean survive); MP3s are stored uncompressed (they don't compress).
-  - If `BobTag.zip` exists, a dialog offers **Replace it**, **Save as BobTag(2).zip** (the next free number: `(3)`, …)
-    or **Cancel**.
-  - Afterwards, the status shows where it was saved and a **Show in folder** button opens Explorer with it selected.
+- **Save to Folder:**
+  - Edited copies of **all** tracks, with their new filenames, in a `BobTag` subfolder of the album's folder (no
+    dialog). The originals are not touched. All copies are made and tagged in BobTag's temp work folder first, so a
+    failure part-way leaves the save folder as it was.
+  - If `BobTag` already exists, a dialog offers **Replace it**, **Save to BobTag(2)** (the next free number: `(3)`, …)
+    or **Cancel**. *Replace* deletes the MP3s directly in the folder (from an earlier save) and saves the new copies;
+    any other files the user put there are left alone.
+  - Afterwards, the status shows where it was saved and a **Show in folder** button opens that folder in Explorer.
+  - Loading the album folder again ignores the subfolder (only MP3s directly in the chosen folder are loaded).
 - **Overwrite Files:**
   - A confirmation lists each file that will change ("c.mp3 → 01 - First Song.mp3 (tags updated and renamed)",
     "a.mp3 (tags updated)"), warns that it **can't be undone**, explains that renamed files get the new name and the old
-    names will no longer exist, and points to Save to Zip for keeping originals. *Overwrite Files* / *Cancel*.
+    names will no longer exist, and points to Save to Folder for keeping originals. *Overwrite Files* / *Cancel*.
   - **Renaming:** the original file is updated and renamed; no duplicate is left (owner's choice).
   - Only files that actually change are rewritten; if nothing changed, it says so.
   - **Safe writing:** each file is edited as a temporary copy in the same folder and then swapped in
@@ -256,9 +260,9 @@ edited copies or by overwriting the original files. It runs as a Windows desktop
 | `GET ?handler=Lookup&code` | Search MusicBrainz, returns `{ choices }` |
 | `GET ?handler=Release&id&disc` | A release's track list |
 | `GET ?handler=CoverArt&id` | Front cover from the Cover Art Archive (proxied) |
-| `POST ?handler=PlanSave&batch&mode` | Check a save and describe it (errors, changed files, zip name/exists) without changing anything |
-| `POST ?handler=Save&batch&mode&zipChoice` | Save (`mode` = `Zip`/`Overwrite`; `zipChoice` = `New`/`Replace`/`Numbered`) |
-| `POST ?handler=ShowInFolder&batch` | Open Explorer with the last saved zip selected |
+| `POST ?handler=PlanSave&batch&mode` | Check a save and describe it (errors, changed files, save folder name/exists) without changing anything |
+| `POST ?handler=Save&batch&mode&folderChoice` | Save (`mode` = `Folder`/`Overwrite`; `folderChoice` = `New`/`Replace`/`Numbered`) |
+| `POST ?handler=ShowInFolder&batch` | Open Explorer on the folder last saved to |
 
 ### Form field names
 
